@@ -1,0 +1,11 @@
+/local_docs/
+local_docs/
+
+.venv
+*.venv
+.venv*
+
+*.env
+.env.*
+.env*.
+.env.local

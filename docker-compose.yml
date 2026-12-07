@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: prism
+      POSTGRES_PASSWORD: prism
+      POSTGRES_DB: prism
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prism -d prism"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mock-alpha:
+    image: python:3.14-slim
+    command: ["python", "/app/mock_provider.py", "--port", "9001", "--name", "alpha"]
+    volumes:
+      - ./backend/scripts/mock_provider.py:/app/mock_provider.py:ro
+    ports: ["9001:9001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9001/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mock-beta:
+    image: python:3.14-slim
+    command: ["python", "/app/mock_provider.py", "--port", "9002", "--name", "beta"]
+    volumes:
+      - ./backend/scripts/mock_provider.py:/app/mock_provider.py:ro
+    ports: ["9002:9002"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9002/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

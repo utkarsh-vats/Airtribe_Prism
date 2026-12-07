@@ -6,3 +6,7 @@
 !.env.example
 .env.*.local
 .claude/settings.local.json
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

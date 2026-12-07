@@ -10,8 +10,8 @@ ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT_ENV, env_file_encoding="utf-8", extra="ignore")
 
-    database_url: str = "postgresql+asyncpg://prism:prism@localhost:5432/prism"
-    redis_url: str = "redis://localhost:6379/0"
+    database_url: str = "postgresql+asyncpg://prism:prism@127.0.0.1:5433/prism"
+    redis_url: str = "redis://127.0.0.1:6379/0"
     admin_username: str = "admin"
     admin_password_hash: SecretStr = SecretStr("")
     jwt_secret: SecretStr = SecretStr("")

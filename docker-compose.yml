@@ -5,7 +5,7 @@ services:
       POSTGRES_USER: prism
       POSTGRES_PASSWORD: prism
       POSTGRES_DB: prism
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5433:5432"]
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
@@ -16,7 +16,7 @@ services:
 
   redis:
     image: redis:8
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -28,7 +28,7 @@ services:
     command: ["python", "/app/mock_provider.py", "--port", "9001", "--name", "alpha"]
     volumes:
       - ./backend/scripts/mock_provider.py:/app/mock_provider.py:ro
-    ports: ["9001:9001"]
+    ports: ["127.0.0.1:9001:9001"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9001/health')"]
       interval: 3s
@@ -40,7 +40,7 @@ services:
     command: ["python", "/app/mock_provider.py", "--port", "9002", "--name", "beta"]
     volumes:
       - ./backend/scripts/mock_provider.py:/app/mock_provider.py:ro
-    ports: ["9002:9002"]
+    ports: ["127.0.0.1:9002:9002"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9002/health')"]
       interval: 3s

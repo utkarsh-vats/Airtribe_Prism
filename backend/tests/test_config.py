@@ -38,7 +38,7 @@ def test_prices_are_decimal() -> None:
         (lambda c: c["model_aliases"]["fast"].update(primary="alpha/unpriced"), "price table"),
         (lambda c: c["model_aliases"]["fast"].update(primary="alpha-small"), "provider/model"),
         (lambda c: c["model_aliases"]["auto"]["route_by_difficulty"].update(simple="ghost"), "ghost"),
-        (lambda c: c["model_aliases"]["auto"]["route_by_difficulty"].update(simple="auto"), "auto"),
+        (lambda c: c["model_aliases"]["auto"]["route_by_difficulty"].update(simple="auto"), "not a direct alias"),
         (lambda c: c["limits"]["max_tokens_ceiling"].update(ghost=1), "ghost"),
     ],
 )

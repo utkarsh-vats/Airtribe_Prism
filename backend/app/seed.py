@@ -1,6 +1,6 @@
 import hashlib
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.config import ConfigError, load_config
 from app.db import model_prices, virtual_keys
 from app.ids import new_id
 from app.metering.pricing import load_prices
@@ -46,16 +47,24 @@ def load_tenants(data_dir: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def validate_allowlists(tenants: list[dict[str, Any]], aliases: set[str]) -> None:
+    for t in tenants:
+        unknown = sorted(set(t["allowlist"]) - aliases)
+        if unknown:
+            raise ConfigError(f"tenant {t['team']!r}: allowlist has unknown aliases {unknown}")
+
+
 async def seed(engine: AsyncEngine, data_dir: Path = DATA_DIR, today: date | None = None) -> None:
-    """Idempotent: re-running updates rows in place and never duplicates them."""
-    effective_from = today or date.today()
+    """Idempotent: only inserts rows that are missing; never overwrites admin edits."""
+    effective_from = today or datetime.now(UTC).date()
     tenants = load_tenants(data_dir)
     prices = load_prices(data_dir / "model_pricing.json")
+    cfg = load_config(data_dir / "gateway.json", prices)
+    validate_allowlists(tenants, set(cfg.model_aliases))
     async with engine.begin() as conn:
         for row in tenants:
             stmt = insert(virtual_keys).values(id=new_id(), **row)
-            update = {k: stmt.excluded[k] for k in row if k != "key_hash"}
-            await conn.execute(stmt.on_conflict_do_update(index_elements=["key_hash"], set_=update))
+            await conn.execute(stmt.on_conflict_do_nothing(index_elements=["key_hash"]))
         for model, price in prices.items():
             stmt = insert(model_prices).values(
                 model=model,
@@ -63,12 +72,4 @@ async def seed(engine: AsyncEngine, data_dir: Path = DATA_DIR, today: date | Non
                 output_per_1m=price.output_per_1m,
                 effective_from=effective_from,
             )
-            await conn.execute(
-                stmt.on_conflict_do_update(
-                    index_elements=["model", "effective_from"],
-                    set_={
-                        "input_per_1m": stmt.excluded.input_per_1m,
-                        "output_per_1m": stmt.excluded.output_per_1m,
-                    },
-                )
-            )
+            await conn.execute(stmt.on_conflict_do_nothing(index_elements=["model", "effective_from"]))

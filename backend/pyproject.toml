@@ -20,7 +20,7 @@ dependencies = [
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["scripts"]
+extend-exclude = ["scripts", "migrations"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -1,0 +1,129 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from typing import Any
+
+import httpx
+
+from app.config import ProviderConfig
+from app.providers.base import (
+    ChatChunk,
+    ChatRequest,
+    ChatResponse,
+    ErrorKind,
+    ProviderError,
+    Usage,
+)
+
+
+def _usage(raw: Any) -> Usage | None:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return Usage(int(raw["prompt_tokens"]), int(raw["completion_tokens"]))
+    except KeyError, TypeError, ValueError:
+        return None
+
+
+def _status_error(status: int) -> ProviderError:
+    if status == 408:
+        return ProviderError(ErrorKind.TIMEOUT, status, "provider timed out (408)")
+    if status in (503, 404):
+        return ProviderError(ErrorKind.DOWN, status, f"provider unavailable ({status})")
+    if status == 429:
+        return ProviderError(ErrorKind.RATE_LIMITED, status, "provider rate limited")
+    if status >= 500:
+        return ProviderError(ErrorKind.TRANSIENT, status, f"provider error ({status})")
+    return ProviderError(ErrorKind.CLIENT, status, f"provider rejected the request ({status})")
+
+
+def _transport_error(exc: httpx.HTTPError) -> ProviderError:
+    if isinstance(exc, httpx.TimeoutException):
+        return ProviderError(ErrorKind.TIMEOUT, None, "provider timed out")
+    if isinstance(exc, httpx.ConnectError):
+        return ProviderError(ErrorKind.DOWN, None, "provider unreachable")
+    return ProviderError(ErrorKind.TRANSIENT, None, "provider connection error")
+
+
+class OpenAICompatibleAdapter:
+    def __init__(self, cfg: ProviderConfig, api_key: str) -> None:
+        self.name = cfg.name
+        t = cfg.timeouts
+        self._first_byte, self._idle, self._total = t.first_byte, t.idle, t.total
+        # Read waits are bounded by asyncio (first_byte / idle / total), not httpx.
+        self._timeout = httpx.Timeout(t.total, connect=t.connect, read=None)
+        self._client = httpx.AsyncClient(
+            base_url=cfg.base_url.rstrip("/"),
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=self._timeout,
+        )
+
+    def _payload(self, req: ChatRequest, stream: bool) -> dict[str, Any]:
+        body = {**req.extra, "model": req.model, "messages": req.messages, "stream": stream}
+        if stream:
+            body["stream_options"] = {"include_usage": True}
+        else:
+            body.pop("stream_options", None)
+        return body
+
+    async def complete(self, req: ChatRequest) -> ChatResponse:
+        try:
+            async with asyncio.timeout(self._total):
+                resp = await self._client.post("/chat/completions", json=self._payload(req, False))
+        except TimeoutError:
+            raise ProviderError(ErrorKind.TIMEOUT, None, "provider timed out") from None
+        except httpx.HTTPError as exc:
+            raise _transport_error(exc) from None
+        if resp.status_code != 200:
+            raise _status_error(resp.status_code)
+        try:
+            body = resp.json()
+        except ValueError:
+            raise ProviderError(ErrorKind.TRANSIENT, 200, "malformed provider response") from None
+        if not isinstance(body, dict):
+            raise ProviderError(ErrorKind.TRANSIENT, 200, "malformed provider response")
+        return ChatResponse(body=body, usage=_usage(body.get("usage")))
+
+    async def stream(self, req: ChatRequest) -> AsyncIterator[ChatChunk]:
+        try:
+            async with self._client.stream(
+                "POST", "/chat/completions", json=self._payload(req, True)
+            ) as resp:
+                if resp.status_code != 200:
+                    raise _status_error(resp.status_code)
+                # first_byte bounds the wait for the first chunk, idle the gaps after it,
+                # total the whole stream.
+                deadline = asyncio.get_running_loop().time() + self._total
+                lines = resp.aiter_lines().__aiter__()
+                first = True
+                while True:
+                    try:
+                        limit = self._first_byte if first else self._idle
+                        remaining = deadline - asyncio.get_running_loop().time()
+                        line = await asyncio.wait_for(lines.__anext__(), min(limit, remaining))
+                    except StopAsyncIteration:
+                        return
+                    except TimeoutError:
+                        raise ProviderError(
+                            ErrorKind.TIMEOUT, None, "provider stream idle"
+                        ) from None
+                    if not line.startswith("data:"):
+                        continue
+                    first = False
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        return
+                    try:
+                        data = json.loads(payload)
+                    except ValueError:
+                        raise ProviderError(
+                            ErrorKind.TRANSIENT, 200, "malformed provider stream"
+                        ) from None
+                    if not isinstance(data, dict):
+                        raise ProviderError(ErrorKind.TRANSIENT, 200, "malformed provider stream")
+                    yield ChatChunk(data=data, usage=_usage(data.get("usage")))
+        except httpx.HTTPError as exc:
+            raise _transport_error(exc) from None
+
+    async def aclose(self) -> None:
+        await self._client.aclose()

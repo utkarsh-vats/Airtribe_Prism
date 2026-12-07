@@ -28,7 +28,9 @@ async def _reset_database(admin_dsn: str, *, create: bool) -> None:
 def test_db_url() -> Iterator[str]:
     """A throwaway database on the compose Postgres, migrated to head (dev data untouched)."""
     url = make_url(get_settings().database_url)
-    admin_dsn = url.set(drivername="postgresql", database="postgres").render_as_string(hide_password=False)
+    admin_dsn = url.set(drivername="postgresql", database="postgres").render_as_string(
+        hide_password=False
+    )
     asyncio.run(_reset_database(admin_dsn, create=True))
     test_url = url.set(database=TEST_DB).render_as_string(hide_password=False)
     cfg = Config("alembic.ini")

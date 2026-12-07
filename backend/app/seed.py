@@ -72,4 +72,6 @@ async def seed(engine: AsyncEngine, data_dir: Path = DATA_DIR, today: date | Non
                 output_per_1m=price.output_per_1m,
                 effective_from=effective_from,
             )
-            await conn.execute(stmt.on_conflict_do_nothing(index_elements=["model", "effective_from"]))
+            await conn.execute(
+                stmt.on_conflict_do_nothing(index_elements=["model", "effective_from"])
+            )

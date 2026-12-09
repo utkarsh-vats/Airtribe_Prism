@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     alpha_api_key: SecretStr = SecretStr("mock-key-alpha")
     beta_api_key: SecretStr = SecretStr("mock-key-beta")
     console_origin: str = "http://localhost:3000"
+    # Optional override of data/gateway.json (e.g. localhost mock URLs when running outside compose).
+    gateway_config: Path | None = None
 
 
 @lru_cache

@@ -121,18 +121,53 @@ async def test_stream_error_status_and_malformed() -> None:
     assert ei2.value.kind is ErrorKind.TRANSIENT
 
 
-def test_registry_skips_optional_without_key() -> None:
+def _registry_cfg(extra_provider: dict | None = None):
     from app.config import load_config
     from app.metering.pricing import load_prices
-    from app.providers.registry import build_providers
-    from app.settings import Settings
     from tests.test_config import DATA
 
     cfg = load_config(DATA / "gateway.json", load_prices(DATA / "model_pricing.json"))
-    providers = build_providers(cfg, Settings(_env_file=None, gemini_api_key=None))
-    assert set(providers) == {"alpha", "beta"}
-    with_key = build_providers(cfg, Settings(_env_file=None, gemini_api_key="g"))
-    assert set(with_key) == {"alpha", "beta", "gemini"}
+    if extra_provider is not None:
+        cfg = cfg.model_copy(
+            update={"providers": [*cfg.providers, ProviderConfig.model_validate(extra_provider)]}
+        )
+    return cfg
+
+
+def test_registry_skips_optional_without_key(tmp_path, monkeypatch) -> None:
+    from app.providers.registry import build_providers
+
+    for name in ("GEMINI_API_KEY", "ALPHA_API_KEY", "BETA_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("ALPHA_API_KEY=a\nBETA_API_KEY=b\n")
+    assert set(build_providers(_registry_cfg(), env)) == {"alpha", "beta"}
+    env.write_text("ALPHA_API_KEY=a\nBETA_API_KEY=b\nGEMINI_API_KEY=g\n")
+    assert set(build_providers(_registry_cfg(), env)) == {"alpha", "beta", "gemini"}
+
+
+def test_registry_resolves_undeclared_env_var(tmp_path, monkeypatch) -> None:
+    from app.providers.registry import build_providers, resolve_key
+
+    extra = {
+        "name": "extra",
+        "adapter": "openai_compatible",
+        "base_url": "http://x.test/v1",
+        "api_key_env": "TEST_PROVIDER_KEY",
+        "timeouts": {"connect": 1, "first_byte": 1, "idle": 1, "total": 5},
+    }
+    monkeypatch.setenv("ALPHA_API_KEY", "a")
+    monkeypatch.setenv("BETA_API_KEY", "b")
+    monkeypatch.delenv("TEST_PROVIDER_KEY", raising=False)
+    env = tmp_path / ".env"
+    env.write_text("TEST_PROVIDER_KEY=from-file\n")
+    assert resolve_key("TEST_PROVIDER_KEY", env) == "from-file"
+    assert "extra" in build_providers(_registry_cfg(extra), env)
+    monkeypatch.setenv("TEST_PROVIDER_KEY", "from-environ")  # environ wins over the file
+    assert resolve_key("TEST_PROVIDER_KEY", env) == "from-environ"
+    with pytest.raises(ValueError):  # required provider, key nowhere
+        monkeypatch.delenv("TEST_PROVIDER_KEY")
+        build_providers(_registry_cfg(extra), tmp_path / "missing.env")
 
 
 class _SlowBody(httpx.AsyncByteStream):

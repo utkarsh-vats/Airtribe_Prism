@@ -1,44 +1,29 @@
-## load test (S10 re-run, 2026-12-09T07:30:31Z) — burst 30, concurrency 10, rpm 10, key_id=01a24fc0-fb64-7285-ab04-e7b6824569f3
+## load test (S17m, 2026-12-09T09:08:23Z) — billed = provider cost + 10% markup
 Bursting 30 requests at concurrency 10 ...
 
-Burst finished in 7.4s
+Burst finished in 0.5s
   accepted (200):      10
   rate limited (429):  20
-  latency avg/p95 ms:  3228 / 3265
+  latency avg/p95 ms:  412 / 515
 
 Client-side accounting totals - compare with your usage API for this key:
   accepted requests:   10
   prompt tokens:       120
-  completion tokens:   267
-  sum of cost headers: 0.000178 USD (10 of 10 had a numeric header)
-
-Over-admission check OK: 10 accepted <= limit 10.
-exit=0
-
-## /admin/usage?key_id=<free-tier id> (today), before / after / delta
-before: {"key_id": "01a24fc0-fb64-7285-ab04-e7b6824569f3", "from": "2026-12-09", "to": "2026-12-09", "requests": 10, "prompt_tokens": 120, "completion_tokens": 261, "cost_usd": "0.0001746", "cache_hits": 0, "rejections": 20}
-after:  {"key_id": "01a24fc0-fb64-7285-ab04-e7b6824569f3", "from": "2026-12-09", "to": "2026-12-09", "requests": 20, "prompt_tokens": 240, "completion_tokens": 528, "cost_usd": "0.0003528", "cache_hits": 0, "rejections": 40}
-delta:  {'requests': '10', 'prompt_tokens': '120', 'completion_tokens': '267', 'cost_usd': '0.0001782', 'cache_hits': '0', 'rejections': '20'}
-
-Reconciliation (delta = this burst): requests 10=10, prompt 120=120, completion 267=267, cost 0.0001782 = 120*0.15/1e6 + 267*0.60/1e6 (client shows 0.000178, rounded to 6 dp). Over-admission: 0 (10 accepted <= rpm 10). Rejections delta 20 = 429s.
-
-## load test (S15 re-run with cache enabled on key, 2026-12-09T08:10:11Z) — burst 30, concurrency 10, rpm 10, key_id=01a24fc0-fb64-7285-ab04-e7b6824569f3
-Bursting 30 requests at concurrency 10 ...
-
-Burst finished in 1.6s
-  accepted (200):      10
-  rate limited (429):  20
-  latency avg/p95 ms:  1248 / 1588
-
-Client-side accounting totals - compare with your usage API for this key:
-  accepted requests:   10
-  prompt tokens:       120
-  completion tokens:   260
-  sum of cost headers: 0.000174 USD (10 of 10 had a numeric header)
+  completion tokens:   266
+  sum of cost headers: 0.000195 USD (10 of 10 had a numeric header)
 
 Over-admission check OK: 10 accepted <= limit 10.
 
-## /admin/usage?key_id=<free-tier id> before / after
-before: {"key_id":"01a24fc0-fb64-7285-ab04-e7b6824569f3","from":null,"to":null,"requests":20,"prompt_tokens":240,"completion_tokens":528,"cost_usd":"0.0003528","cache_hits":0,"rejections":40}
-after:  {"key_id":"01a24fc0-fb64-7285-ab04-e7b6824569f3","from":null,"to":null,"requests":30,"prompt_tokens":360,"completion_tokens":788,"cost_usd":"0.0005268","cache_hits":0,"rejections":60}
-Reconciliation (delta): requests 10, prompt 120, completion 260, cost 0.000174 = 120*0.15/1e6 + 260*0.60/1e6, rejections 20 = the 429s. Over-admission: 0. Cache enabled on the key; no hits (per-request salt).
+## /admin/usage delta key_id=01a24fc0-fb64-7285-ab04-e7b6824569f3
+  requests           10
+  prompt_tokens      120
+  completion_tokens  266
+  rejections         20
+  billed_usd         0.00019536
+  provider_cost_usd  0.0001776
+  margin_usd         0.00001776
+  client header sum   0.000195
+  expected provider   0.0001776  (tokens x alpha-small price)
+  expected billed     0.00019536  (x1.10)
+  header sum is printed by load_test.py at 6 dp; billed delta at 6 dp = 0.000195
+RECONCILED

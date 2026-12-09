@@ -47,5 +47,28 @@ services:
       timeout: 3s
       retries: 20
 
+  gateway:
+    build: ./backend
+    env_file:
+      - path: .env  # secrets and optional provider keys; never baked into the image
+        required: false
+    environment:
+      # inside compose the services are reached by name, not the host-published ports
+      DATABASE_URL: postgresql+asyncpg://prism:prism@postgres:5432/prism
+      REDIS_URL: redis://redis:6379/0
+      GATEWAY_CONFIG: /app/data/gateway.json  # a host-dev override in .env must not leak in
+      ALPHA_API_KEY: ${ALPHA_API_KEY:-mock-key-alpha}
+      BETA_API_KEY: ${BETA_API_KEY:-mock-key-beta}
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - models:/models
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      mock-alpha: {condition: service_healthy}
+      mock-beta: {condition: service_healthy}
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  models:

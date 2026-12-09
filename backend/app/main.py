@@ -4,6 +4,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
 from app.api.admin import router as admin_router
@@ -18,6 +19,7 @@ from app.config import load_config
 from app.db import make_engine
 from app.errors import install_error_handlers
 from app.gateway.auth import Authenticator
+from app.gateway.bodylimit import BodyLimitMiddleware
 from app.gateway.budget import BudgetTracker
 from app.gateway.pipeline import Pipeline
 from app.gateway.ratelimit import RateLimiter
@@ -71,8 +73,39 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await provider.aclose()
 
 
+DEFAULT_MAX_BODY_BYTES = 262144
+
+
+def _body_limit(app: FastAPI) -> int:
+    pipeline = getattr(app.state, "pipeline", None)  # absent before startup / in bare tests
+    return pipeline.cfg.limits.max_body_bytes if pipeline else DEFAULT_MAX_BODY_BYTES
+
+
+EXPOSED_HEADERS = [
+    "x-prism-provider",
+    "x-prism-cache",
+    "x-prism-fallback",
+    "x-prism-cost-usd",
+    "x-prism-request-id",
+    "x-prism-route",
+    "retry-after",
+]
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="Prism", lifespan=lifespan)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        limit=lambda _: _body_limit(app),
+    )
+    # Added last = outermost: even 413s and preflights carry the CORS headers.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[get_settings().console_origin],
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["authorization", "content-type"],
+        expose_headers=EXPOSED_HEADERS,
+    )
     install_error_handlers(app)
     app.add_exception_handler(RequestValidationError, chat_validation_handler)
     app.include_router(health_router)

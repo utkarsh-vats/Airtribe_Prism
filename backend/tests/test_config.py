@@ -57,3 +57,15 @@ def test_invalid_config_fails_fast(
     path = _write(tmp_path, mutate)
     with pytest.raises(ConfigError, match=message):
         load_config(path, load_prices(PRICES))
+
+
+def test_target_splits_on_first_slash_only(tmp_path: Path) -> None:
+    from app.gateway.executor import Target
+
+    assert Target.parse("openrouter/google/x") == Target("openrouter", "google/x")
+
+    prices = load_prices(PRICES)
+    prices["google/x"] = prices["alpha-small"]
+    path = _write(tmp_path, lambda c: c["model_aliases"]["fast"].update(primary="openrouter/google/x"))
+    cfg = load_config(path, prices)
+    assert cfg.model_aliases["fast"].primary == "openrouter/google/x"

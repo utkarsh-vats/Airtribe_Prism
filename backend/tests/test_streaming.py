@@ -129,17 +129,18 @@ async def test_chunks_forwarded_in_order_with_headers(env: Env) -> None:
     assert lines[-1] == "[DONE]"
     assert [json.loads(x) for x in lines[:-1]] == [c.data for c in _chunks()]
     assert (
-        env.alpha.calls[0].extra == {}
+        env.alpha.calls[0].extra == {"max_tokens": 2048}  # defaulted to the fast ceiling
     )  # stream flag is the adapter's job, not passed through twice
 
 
 async def test_usage_settled_and_logged(env: Env) -> None:
     env.alpha.set_stream(_chunks())
     r = await env.post()
-    assert await env.spent_nano() == 450_000  # 0.00045 USD
+    assert await env.spent_nano() == 495_000  # billed: 0.00045 + 10%
     (ev,) = env.events()
     assert (ev.status, ev.stream, ev.prompt_tokens, ev.completion_tokens) == ("ok", True, 1000, 500)
-    assert ev.cost_usd == Decimal("0.00045") and str(ev.id) == r.headers["x-prism-request-id"]
+    assert ev.cost_usd == Decimal("0.000495") and ev.provider_cost_usd == Decimal("0.00045")
+    assert str(ev.id) == r.headers["x-prism-request-id"]
 
 
 async def test_failover_before_first_chunk(env: Env) -> None:

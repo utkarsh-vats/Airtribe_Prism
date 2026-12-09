@@ -61,7 +61,8 @@ request_logs = Table(
     Column("status", Text, nullable=False),
     Column("prompt_tokens", Integer, nullable=False, server_default="0"),
     Column("completion_tokens", Integer, nullable=False, server_default="0"),
-    Column("cost_usd", USD, nullable=False, server_default="0"),
+    Column("cost_usd", USD, nullable=False, server_default="0"),  # billed
+    Column("provider_cost_usd", USD, nullable=False, server_default="0"),
     Column("cache", Text, nullable=False),
     Column("fallback", Boolean, nullable=False, server_default="false"),
     Column("retries", Integer, nullable=False, server_default="0"),
@@ -84,7 +85,8 @@ usage_daily = Table(
     Column("requests", Integer, nullable=False, server_default="0"),
     Column("prompt_tokens", BigInteger, nullable=False, server_default="0"),
     Column("completion_tokens", BigInteger, nullable=False, server_default="0"),
-    Column("cost_usd", USD, nullable=False, server_default="0"),
+    Column("cost_usd", USD, nullable=False, server_default="0"),  # billed
+    Column("provider_cost_usd", USD, nullable=False, server_default="0"),
     Column("cache_hits", Integer, nullable=False, server_default="0"),
     Column("rejections", Integer, nullable=False, server_default="0"),
     PrimaryKeyConstraint("key_id", "day", "model"),

@@ -26,6 +26,7 @@ def _sums() -> list[Any]:
         func.coalesce(func.sum(u.prompt_tokens), 0).label("prompt_tokens"),
         func.coalesce(func.sum(u.completion_tokens), 0).label("completion_tokens"),
         func.coalesce(func.sum(u.cost_usd), 0).label("cost_usd"),
+        func.coalesce(func.sum(u.provider_cost_usd), 0).label("provider_cost_usd"),
         func.coalesce(func.sum(u.cache_hits), 0).label("cache_hits"),
         func.coalesce(func.sum(u.rejections), 0).label("rejections"),
     ]
@@ -36,7 +37,10 @@ def _shape(row: Any) -> dict[str, Any]:
         "requests": int(row["requests"]),
         "prompt_tokens": int(row["prompt_tokens"]),
         "completion_tokens": int(row["completion_tokens"]),
-        "cost_usd": format_usd(row["cost_usd"]),
+        "cost_usd": format_usd(row["cost_usd"]),  # = billed_usd, kept for existing clients
+        "billed_usd": format_usd(row["cost_usd"]),
+        "provider_cost_usd": format_usd(row["provider_cost_usd"]),
+        "margin_usd": format_usd(row["cost_usd"] - row["provider_cost_usd"]),
         "cache_hits": int(row["cache_hits"]),
         "rejections": int(row["rejections"]),
     }
@@ -61,10 +65,11 @@ async def usage_by_day(
 
 
 def _log_json(r: Any) -> dict[str, Any]:
-    out = {k: v for k, v in r.items() if k not in ("id", "key_id", "cost_usd", "created_at")}
+    out = {k: v for k, v in r.items() if k not in ("id", "key_id", "cost_usd", "provider_cost_usd", "created_at")}
     out["id"] = str(r["id"])
     out["key_id"] = None if r["key_id"] is None else str(r["key_id"])
     out["cost_usd"] = format_usd(r["cost_usd"])
+    out["provider_cost_usd"] = format_usd(r["provider_cost_usd"])
     out["created_at"] = r["created_at"].isoformat()
     return out
 

@@ -162,3 +162,22 @@ async def test_streaming_hit_is_one_chunk_then_done(env: tuple[httpx.AsyncClient
     assert len(chunks) == 2
     assert chunks[0]["choices"][0]["delta"]["content"]
     assert chunks[1]["choices"][0]["finish_reason"] == "stop"
+
+
+async def test_cache_hit_served_when_budget_is_exhausted(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine, redis: Redis
+) -> None:
+    c, alpha = env
+    alpha.queue(FakeAdapter.ok(prompt=10, completion=5))
+    assert (await ask(c, "How do I reset my password?")).headers["x-prism-cache"] == "miss"
+    async with engine.connect() as conn:
+        key_id = (
+            await conn.execute(text("SELECT id FROM virtual_keys WHERE team = 'a'"))
+        ).scalar_one()
+    budget = BudgetTracker(redis, engine)
+    await redis.set(budget.counter_key(key_id, datetime.now(UTC)), 10 * 10**9)  # $10 > the $5 budget
+    miss = await ask(c, "Explain how TCP congestion control works in detail.")
+    assert miss.status_code == 402 and miss.json()["error"]["code"] == "budget_exceeded"
+    hit = await ask(c, "What are the steps to reset my password?")
+    assert hit.status_code == 200 and hit.headers["x-prism-cache"] == "hit"
+    assert hit.headers["x-prism-cost-usd"] == "0"

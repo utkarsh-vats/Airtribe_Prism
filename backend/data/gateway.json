@@ -5,14 +5,17 @@
     {"name": "beta", "adapter": "openai_compatible", "base_url": "http://mock-beta:9002/v1", "api_key_env": "BETA_API_KEY",
      "timeouts": {"connect": 1, "first_byte": 2, "idle": 5, "total": 30}},
     {"name": "gemini", "adapter": "openai_compatible", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "api_key_env": "GEMINI_API_KEY",
+     "optional": true, "timeouts": {"connect": 2, "first_byte": 15, "idle": 10, "total": 60}},
+    {"name": "openrouter", "adapter": "openai_compatible", "base_url": "https://openrouter.ai/api/v1", "api_key_env": "OPENROUTER_API_KEY",
      "optional": true, "timeouts": {"connect": 2, "first_byte": 15, "idle": 10, "total": 60}}
   ],
   "model_aliases": {
     "fast": {"primary": "alpha/alpha-small", "fallbacks": ["beta/beta-small"]},
     "smart": {"primary": "alpha/alpha-large", "fallbacks": ["beta/beta-large"]},
-    "live": {"primary": "gemini/gemini-3.5-flash-lite", "fallbacks": ["alpha/alpha-small"]},
+    "live": {"primary": "openrouter/openai/gpt-6-luna", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
     "auto": {"route_by_difficulty": {"simple": "fast", "complex": "smart"}}
   },
+  "pricing": {"default_markup_pct": "10", "provider_markup_pct": {}},
   "retry": {"max_attempts": 3, "initial_backoff_ms": 200, "backoff_multiplier": 2, "jitter": 0.2},
   "failover_deadline_s": 10,
   "cache_threshold_overrides": {"*": 0.859},

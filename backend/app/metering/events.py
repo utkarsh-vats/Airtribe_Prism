@@ -60,7 +60,8 @@ class RequestTrace:
     model: str | None = None
     prompt_tokens: int = 0
     completion_tokens: int = 0
-    cost: Decimal = Decimal(0)
+    cost: Decimal = Decimal(0)  # billed to the tenant
+    provider_cost: Decimal = Decimal(0)
     cache: str = "bypass"
     fallback: bool = False
     retries: int = 0
@@ -89,6 +90,7 @@ class UsageEvent:
     upstream_ms: int | None
     error_type: str | None
     created_at: datetime
+    provider_cost_usd: Decimal = Decimal(0)
 
     def row(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -108,6 +110,7 @@ def build_event(trace: RequestTrace, status: str, error_type: str | None = None)
         prompt_tokens=trace.prompt_tokens,
         completion_tokens=trace.completion_tokens,
         cost_usd=trace.cost,
+        provider_cost_usd=trace.provider_cost,
         cache=trace.cache,
         fallback=trace.fallback,
         retries=trace.retries,

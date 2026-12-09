@@ -9,14 +9,31 @@ def round_usd(value: Decimal) -> Decimal:
     return value.quantize(NANO, rounding=ROUND_HALF_EVEN)
 
 
-def cost_usd(
+def _raw_cost(
     prompt_tokens: int, completion_tokens: int, input_per_1m: Decimal, output_per_1m: Decimal
 ) -> Decimal:
-    raw = (
+    return (
         Decimal(prompt_tokens) * input_per_1m / _PER_MILLION
         + Decimal(completion_tokens) * output_per_1m / _PER_MILLION
     )
-    return round_usd(raw)
+
+
+def cost_usd(
+    prompt_tokens: int, completion_tokens: int, input_per_1m: Decimal, output_per_1m: Decimal
+) -> Decimal:
+    return round_usd(_raw_cost(prompt_tokens, completion_tokens, input_per_1m, output_per_1m))
+
+
+def billed_usd(
+    prompt_tokens: int,
+    completion_tokens: int,
+    input_per_1m: Decimal,
+    output_per_1m: Decimal,
+    markup_pct: Decimal,
+) -> tuple[Decimal, Decimal]:
+    """(provider_cost, billed), each rounded once from the exact cost; margin = billed - provider_cost."""
+    raw = _raw_cost(prompt_tokens, completion_tokens, input_per_1m, output_per_1m)
+    return round_usd(raw), round_usd(raw * (1 + markup_pct / 100))
 
 
 def to_nano(value: Decimal) -> int:

@@ -25,6 +25,7 @@ class _Daily:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     cost: Decimal = Decimal(0)
+    provider_cost: Decimal = Decimal(0)
     cache_hits: int = 0
     rejections: int = 0
 
@@ -48,6 +49,7 @@ def aggregate(events: list[UsageEvent]) -> dict[tuple[UUID, date, str], _Daily]:
         d.prompt_tokens += e.prompt_tokens
         d.completion_tokens += e.completion_tokens
         d.cost += e.cost_usd
+        d.provider_cost += e.provider_cost_usd
         d.cache_hits += e.status == "cache_hit"
     return out
 
@@ -138,6 +140,7 @@ class UsageWriter:
                             "prompt_tokens": d.prompt_tokens,
                             "completion_tokens": d.completion_tokens,
                             "cost_usd": d.cost,
+                            "provider_cost_usd": d.provider_cost,
                             "cache_hits": d.cache_hits,
                             "rejections": d.rejections,
                         }
@@ -155,6 +158,7 @@ class UsageWriter:
                                 "prompt_tokens",
                                 "completion_tokens",
                                 "cost_usd",
+                                "provider_cost_usd",
                                 "cache_hits",
                                 "rejections",
                             )

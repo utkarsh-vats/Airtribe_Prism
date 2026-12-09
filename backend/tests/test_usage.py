@@ -24,7 +24,7 @@ from tests.test_config import DATA, PRICES
 
 BODY = {"model": "fast", "messages": [{"role": "user", "content": "hi"}]}
 GOOD, NARROW, TINY, BAD = "sk-u-good", "sk-u-narrow", "sk-u-tiny", "sk-u-unknown"
-COST = Decimal("0.00045")  # 1000 in / 500 out on alpha-small
+COST = Decimal("0.000495")  # 1000 in / 500 out on alpha-small, billed (0.00045 + 10%)
 
 
 def _row(raw: str, allowlist: list[str], rpm: int = 60, budget: str = "5") -> dict:

@@ -1,6 +1,6 @@
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any
 
@@ -16,14 +16,14 @@ from app.cache.guard import (
 )
 from app.cache.service import CacheHit, CacheService
 from app.config import GatewayConfig
-from app.errors import NotFoundError
+from app.errors import InvalidRequestError, NotFoundError
 from app.gateway.auth import VirtualKey
 from app.gateway.budget import BudgetTracker
 from app.gateway.executor import Executor, Target
 from app.gateway.streaming import CachedStream, Relay
 from app.metering.events import RequestTrace
 from app.metering.pricing import Price, price_for
-from app.money import cost_usd
+from app.money import billed_usd
 from app.providers.base import ChatRequest, ProviderAdapter, Usage
 from app.router.classify import Classifier
 
@@ -101,6 +101,20 @@ class Pipeline:
         kind = "complex" if route.tier == "smart" else "simple"
         return entry.route_by_difficulty[kind], route.tier
 
+    def _cap(self, alias: str, req: ChatRequest) -> ChatRequest:
+        """Enforce the alias's max_tokens ceiling: reject above it, default to it when absent."""
+        ceiling = self.cfg.limits.max_tokens_ceiling.get(alias)
+        if ceiling is None:
+            return req
+        asked = [req.extra[k] for k in ("max_tokens", "max_completion_tokens") if req.extra.get(k) is not None]
+        if any(not isinstance(v, int) or isinstance(v, bool) or v < 1 for v in asked):
+            raise InvalidRequestError("max_tokens must be a positive integer")
+        if any(v > ceiling for v in asked):
+            raise InvalidRequestError(f"max_tokens exceeds the limit of {ceiling} for '{alias}'")
+        if asked:
+            return req
+        return replace(req, extra={**req.extra, "max_tokens": ceiling})  # null counts as absent
+
     async def _slot(self, req: ChatRequest, key: VirtualKey) -> _Slot | None:
         if self.cache is None or self.embedder is None or not is_cacheable(req, key.cache_enabled):
             return None
@@ -176,18 +190,25 @@ class Pipeline:
         return [Target.parse(t) for t in [entry.primary, *entry.fallbacks]]
 
     def _cost(self, model: str, usage: Usage | None, trace: RequestTrace) -> Decimal:
+        """Returns the BILLED cost (provider cost + markup); the provider cost goes on the trace."""
         if usage is None:
             return Decimal(0)
         price = price_for(self.prices, model)
         trace.prompt_tokens, trace.completion_tokens = usage.prompt_tokens, usage.completion_tokens
-        return cost_usd(
-            usage.prompt_tokens, usage.completion_tokens, price.input_per_1m, price.output_per_1m
+        trace.provider_cost, billed = billed_usd(
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            price.input_per_1m,
+            price.output_per_1m,
+            self.cfg.pricing.markup_for(trace.provider or ""),
         )
+        return billed
 
     async def complete(
         self, alias: str, req: ChatRequest, key: VirtualKey, trace: RequestTrace
     ) -> PipelineResult:
         alias, route = await self._resolve(alias, req, trace)
+        req = self._cap(alias, req)
         chain = self._chain(alias)
         slot = await self._slot(req, key)
         hit = await self._lookup(alias, key, slot)
@@ -228,6 +249,7 @@ class Pipeline:
     ) -> StreamPlan:
         """`finish(status, error_type)` enqueues the usage event once the stream has ended."""
         alias, route = await self._resolve(alias, req, trace)
+        req = self._cap(alias, req)
         chain = self._chain(alias)
         hit = await self._lookup(alias, key, await self._slot(req, key))
         if hit is not None:

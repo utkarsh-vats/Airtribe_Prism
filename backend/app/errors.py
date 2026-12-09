@@ -49,6 +49,12 @@ class BudgetExceededError(PrismError):
     code = "budget_exceeded"
 
 
+class RequestTooLargeError(PrismError):
+    status_code = 413
+    error_type = "invalid_request_error"
+    code = "request_too_large"
+
+
 class RateLimitError(PrismError):
     status_code = 429
     error_type = "rate_limit_error"

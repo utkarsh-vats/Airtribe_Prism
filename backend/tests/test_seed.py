@@ -45,7 +45,7 @@ async def test_seed_is_idempotent(engine: AsyncEngine) -> None:
     await seed(engine, today=DAY)
     first = await _counts(engine)
     await seed(engine, today=DAY)
-    assert await _counts(engine) == first == (5, 5)
+    assert await _counts(engine) == first == (5, 6)
 
 
 async def test_seed_stores_hash_prefix_and_exact_money(engine: AsyncEngine) -> None:

@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
@@ -61,12 +62,23 @@ class LimitsConfig(_Strict):
     max_tokens_ceiling: dict[str, int]
 
 
+class PricingConfig(_Strict):
+    """Service margin: tenants are billed provider cost x (1 + pct/100); strings parse to Decimal."""
+
+    default_markup_pct: Decimal = Decimal(0)
+    provider_markup_pct: dict[str, Decimal] = {}
+
+    def markup_for(self, provider: str) -> Decimal:
+        return self.provider_markup_pct.get(provider, self.default_markup_pct)
+
+
 class GatewayConfig(_Strict):
     providers: list[ProviderConfig]
     model_aliases: dict[str, AliasConfig]
     retry: RetryConfig
     failover_deadline_s: float
     limits: LimitsConfig
+    pricing: PricingConfig = PricingConfig()
     # team name (or "*" for all keys) -> cosine threshold; beats the key's seeded value (S14).
     cache_threshold_overrides: dict[str, float] = {}
 
@@ -86,6 +98,13 @@ def validate_config(cfg: GatewayConfig, prices: dict[str, Price]) -> None:
     if len(set(names)) != len(names):
         raise ConfigError("duplicate provider name")
     providers = set(names)
+    markups = [("default", cfg.pricing.default_markup_pct), *cfg.pricing.provider_markup_pct.items()]
+    for where, pct in markups:
+        if not pct.is_finite() or pct < 0:
+            raise ConfigError(f"pricing: markup for {where!r} must be a non-negative number")
+    for name in cfg.pricing.provider_markup_pct:
+        if name not in providers:
+            raise ConfigError(f"pricing: unknown provider {name!r}")
     for alias, a in cfg.model_aliases.items():
         if a.primary is not None:
             for target in [a.primary, *a.fallbacks]:

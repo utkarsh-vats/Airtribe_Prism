@@ -43,6 +43,7 @@ def _log(status: str, key_id=KEY_ID) -> dict:
         "cache": "miss",
         "latency_ms": 5,
         "cost_usd": Decimal("0.00045"),
+        "provider_cost_usd": Decimal("0.0004"),
         "prompt_tokens": 1000,
         "completion_tokens": 500,
     }
@@ -82,6 +83,7 @@ async def client(engine: AsyncEngine, redis: Redis) -> AsyncIterator[httpx.Async
                     prompt_tokens=reqs * 1000,
                     completion_tokens=reqs * 500,
                     cost_usd=Decimal(cost),
+                    provider_cost_usd=Decimal(cost) / 2,
                     cache_hits=hits,
                 )
             )
@@ -150,6 +152,9 @@ async def test_usage_totals_and_filters(client: httpx.AsyncClient) -> None:
         "prompt_tokens": 5000,
         "completion_tokens": 2500,
         "cost_usd": "0.00135",
+        "billed_usd": "0.00135",
+        "provider_cost_usd": "0.000675",
+        "margin_usd": "0.000675",
         "cache_hits": 2,
         "rejections": 0,
     }
@@ -174,6 +179,9 @@ async def test_usage_daily_shape(client: httpx.AsyncClient) -> None:
         "prompt_tokens",
         "completion_tokens",
         "cost_usd",
+        "billed_usd",
+        "provider_cost_usd",
+        "margin_usd",
         "cache_hits",
         "rejections",
     }
@@ -195,7 +203,7 @@ async def test_logs_cursor_pagination_and_filters(client: httpx.AsyncClient) -> 
     assert pages == 3 and len(seen) == 7 == len(set(seen))
     assert seen == sorted(seen, reverse=True)  # newest first
     first = (await client.get("/admin/logs", params={"limit": 1}, headers=h)).json()["data"][0]
-    assert first["cost_usd"] == "0.00045" and first["key_id"] == str(KEY_ID)
+    assert first["cost_usd"] == "0.00045" and first["provider_cost_usd"] == "0.0004" and first["key_id"] == str(KEY_ID)
     only_ok = (
         await client.get("/admin/logs", params={"status": "ok", "key_id": str(KEY_ID)}, headers=h)
     ).json()

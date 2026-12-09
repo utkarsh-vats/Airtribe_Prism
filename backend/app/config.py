@@ -67,6 +67,8 @@ class GatewayConfig(_Strict):
     retry: RetryConfig
     failover_deadline_s: float
     limits: LimitsConfig
+    # team name (or "*" for all keys) -> cosine threshold; beats the key's seeded value (S14).
+    cache_threshold_overrides: dict[str, float] = {}
 
 
 def _check_target(target: str, where: str, providers: set[str], prices: dict[str, Price]) -> None:

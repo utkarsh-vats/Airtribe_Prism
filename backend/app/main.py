@@ -12,6 +12,8 @@ from app.api.health import router as health_router
 from app.api.v1_chat import chat_validation_handler
 from app.api.v1_chat import router as chat_router
 from app.api.v1_models import router as models_router
+from app.cache.embedder import Embedder
+from app.cache.service import CacheService
 from app.config import load_config
 from app.db import make_engine
 from app.errors import install_error_handlers
@@ -22,8 +24,16 @@ from app.gateway.ratelimit import RateLimiter
 from app.metering.pricing import load_prices
 from app.metering.usage_writer import UsageWriter
 from app.providers.registry import build_providers
+from app.router.classify import Classifier, build_classifier
+from app.router.knn import Knn
 from app.seed import DATA_DIR
 from app.settings import get_settings
+
+
+async def _build_router(embedder: Embedder) -> Classifier:
+    if not embedder.ready:  # signals-only routing: embed() returns None while not warm
+        return Classifier(embedder, Knn([], []))
+    return await build_classifier(embedder, DATA_DIR / "router_examples.jsonl")
 
 
 @asynccontextmanager
@@ -44,7 +54,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not hasattr(app.state, "pipeline"):  # tests inject their own
         prices = load_prices(DATA_DIR / "model_pricing.json")
         cfg = load_config(get_settings().gateway_config or DATA_DIR / "gateway.json", prices)
-        app.state.pipeline = Pipeline(cfg, prices, build_providers(cfg), app.state.budget)
+        embedder = Embedder()
+        await embedder.warm_up()
+        app.state.cache = CacheService(app.state.engine)
+        app.state.pipeline = Pipeline(
+            cfg, prices, build_providers(cfg), app.state.budget,
+            cache=app.state.cache, embedder=embedder,
+            classifier=await _build_router(embedder),
+        )
     try:
         yield
     finally:

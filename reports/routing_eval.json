@@ -1,0 +1,128 @@
+{
+  "total": 20,
+  "correct": 19,
+  "accuracy": 0.95,
+  "baseline_length_accuracy": 0.6,
+  "cases": [
+    {
+      "id": "route_001",
+      "expected": "fast",
+      "actual": "fast",
+      "reason": "fast: score=0.04 knn=0.00 signals=[capital-of]"
+    },
+    {
+      "id": "route_002",
+      "expected": "fast",
+      "actual": "fast",
+      "reason": "fast: score=0.18 knn=0.20 signals=[convert]"
+    },
+    {
+      "id": "route_003",
+      "expected": "fast",
+      "actual": "fast",
+      "reason": "fast: score=0.20 knn=0.20 signals=[one-line]"
+    },
+    {
+      "id": "route_004",
+      "expected": "fast",
+      "actual": "fast",
+      "reason": "fast: score=0.42 knn=0.60 signals=[define]"
+    },
+    {
+      "id": "route_005",
+      "expected": "fast",
+      "actual": "fast",
+      "reason": "fast: score=0.04 knn=0.00 signals=[translate]"
+    },
+    {
+      "id": "route_006",
+      "expected": "fast",
+      "actual": "fast",
+      "reason": "fast: score=0.20 knn=0.20 signals=[lookup]"
+    },
+    {
+      "id": "route_007",
+      "expected": "fast",
+      "actual": "smart",
+      "reason": "smart: score=0.56 knn=0.80 signals=[lookup]"
+    },
+    {
+      "id": "route_008",
+      "expected": "fast",
+      "actual": "fast",
+      "reason": "fast: score=0.04 knn=0.00 signals=[extract]"
+    },
+    {
+      "id": "route_009",
+      "expected": "fast",
+      "actual": "fast",
+      "reason": "fast: score=0.40 knn=0.60 signals=[divisible]"
+    },
+    {
+      "id": "route_010",
+      "expected": "fast",
+      "actual": "fast",
+      "reason": "fast: score=0.04 knn=0.00 signals=[rewrite]"
+    },
+    {
+      "id": "route_011",
+      "expected": "smart",
+      "actual": "smart",
+      "reason": "smart: score=0.74 knn=0.60 signals=[proof]"
+    },
+    {
+      "id": "route_012",
+      "expected": "smart",
+      "actual": "smart",
+      "reason": "smart: score=0.70 knn=0.60 signals=[estimate]"
+    },
+    {
+      "id": "route_013",
+      "expected": "smart",
+      "actual": "smart",
+      "reason": "smart: score=0.68 knn=0.80 signals=[]"
+    },
+    {
+      "id": "route_014",
+      "expected": "smart",
+      "actual": "smart",
+      "reason": "smart: score=1.00 knn=1.00 signals=[design,compare]"
+    },
+    {
+      "id": "route_015",
+      "expected": "smart",
+      "actual": "smart",
+      "reason": "smart: score=1.00 knn=1.00 signals=[compare,justify]"
+    },
+    {
+      "id": "route_016",
+      "expected": "smart",
+      "actual": "smart",
+      "reason": "smart: score=0.88 knn=0.80 signals=[why-how,algorithm]"
+    },
+    {
+      "id": "route_017",
+      "expected": "smart",
+      "actual": "smart",
+      "reason": "smart: score=0.92 knn=1.00 signals=[consistency]"
+    },
+    {
+      "id": "route_018",
+      "expected": "smart",
+      "actual": "smart",
+      "reason": "smart: score=0.94 knn=1.00 signals=[design]"
+    },
+    {
+      "id": "route_019",
+      "expected": "smart",
+      "actual": "smart",
+      "reason": "smart: score=0.82 knn=0.80 signals=[debug]"
+    },
+    {
+      "id": "route_020",
+      "expected": "smart",
+      "actual": "smart",
+      "reason": "smart: score=0.70 knn=0.80 signals=[proof,divisible]"
+    }
+  ]
+}

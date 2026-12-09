@@ -4,16 +4,31 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+import structlog
+
+from app.cache.embedder import Embedder
+from app.cache.guard import (
+    effective_threshold,
+    guard_hash,
+    is_cacheable,
+    last_user_text,
+    sys_hash,
+)
+from app.cache.service import CacheHit, CacheService
 from app.config import GatewayConfig
 from app.errors import NotFoundError
 from app.gateway.auth import VirtualKey
 from app.gateway.budget import BudgetTracker
 from app.gateway.executor import Executor, Target
-from app.gateway.streaming import Relay
+from app.gateway.streaming import CachedStream, Relay
 from app.metering.events import RequestTrace
 from app.metering.pricing import Price, price_for
 from app.money import cost_usd
 from app.providers.base import ChatRequest, ProviderAdapter, Usage
+from app.router.classify import Classifier
+
+log = structlog.get_logger()
+DEFAULT_THRESHOLD = 0.92
 
 
 @dataclass(frozen=True)
@@ -23,6 +38,18 @@ class PipelineResult:
     cost: Decimal
     fallback: bool
     request_id: str
+    cache: str = "miss"
+    route: str | None = None
+
+
+@dataclass
+class _Slot:
+    """What a cacheable request needs for lookup and, on a miss, for the store."""
+
+    embedding: list[float]
+    sys_hash: str
+    guard: str
+    prompt: str
 
 
 @dataclass(frozen=True)
@@ -32,7 +59,9 @@ class StreamPlan:
     provider: str
     fallback: bool
     request_id: str
-    body: Relay
+    body: Relay | CachedStream
+    cache: str = "miss"
+    route: str | None = None
 
 
 class Pipeline:
@@ -45,12 +74,100 @@ class Pipeline:
         providers: dict[str, ProviderAdapter],
         budget: BudgetTracker,
         executor: Executor | None = None,
+        cache: CacheService | None = None,
+        embedder: Embedder | None = None,
+        classifier: Classifier | None = None,
     ) -> None:
         self.cfg = cfg
         self.prices = prices
         self.providers = providers
         self.budget = budget
         self.executor = executor or Executor(cfg, providers)
+        self.cache = cache
+        self.embedder = embedder
+        self.classifier = classifier
+
+    async def _resolve(
+        self, alias: str, req: ChatRequest, trace: RequestTrace
+    ) -> tuple[str, str | None]:
+        """`auto` becomes fast or smart; returns (alias to execute, tier or None)."""
+        entry = self.cfg.model_aliases.get(alias)
+        if entry is None or entry.route_by_difficulty is None:
+            return alias, None
+        if self.classifier is None:
+            raise NotFoundError(f"The model '{alias}' is not available")
+        route = await self.classifier.classify(last_user_text(req.messages))
+        trace.route_reason = route.reason
+        kind = "complex" if route.tier == "smart" else "simple"
+        return entry.route_by_difficulty[kind], route.tier
+
+    async def _slot(self, req: ChatRequest, key: VirtualKey) -> _Slot | None:
+        if self.cache is None or self.embedder is None or not is_cacheable(req, key.cache_enabled):
+            return None
+        text = last_user_text(req.messages)
+        embedding = await self.embedder.embed(text)
+        if embedding is None:
+            return None
+        return _Slot(embedding, sys_hash(req.messages), guard_hash(text), text)
+
+    async def _lookup(self, alias: str, key: VirtualKey, slot: _Slot | None) -> CacheHit | None:
+        if slot is None or self.cache is None:
+            return None
+        own = float(key.cache_threshold) if key.cache_threshold is not None else DEFAULT_THRESHOLD
+        threshold = effective_threshold(key.team, own, self.cfg.cache_threshold_overrides)
+        try:
+            return await self.cache.lookup(
+                key.id, alias, slot.sys_hash, slot.guard, slot.embedding, threshold or own
+            )
+        except Exception:
+            log.exception("cache_lookup_failed")
+            return None
+
+    async def _store(
+        self, alias: str, key: VirtualKey, slot: _Slot | None, body: dict[str, Any], served_by: str
+    ) -> None:
+        if slot is None or self.cache is None:
+            return
+        try:
+            message = body["choices"][0]["message"]
+            if not message.get("content"):
+                return
+            await self.cache.store(
+                key.id, alias, slot.sys_hash, slot.guard, slot.embedding, slot.prompt,
+                message, str(body.get("model", alias)), served_by,
+            )
+        except Exception:
+            log.exception("cache_store_failed")
+
+    @staticmethod
+    def _hit_body(hit: CacheHit, trace: RequestTrace) -> dict[str, Any]:
+        return {
+            "id": f"chatcmpl-{trace.request_id}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": hit.model,
+            "choices": [{"index": 0, "message": hit.message, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        }
+
+    @staticmethod
+    def _hit_chunks(hit: CacheHit, trace: RequestTrace) -> list[dict[str, Any]]:
+        base = {
+            "id": f"chatcmpl-{trace.request_id}",
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": hit.model,
+        }
+        delta = {"role": "assistant", "content": hit.message.get("content", "")}
+        return [
+            {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+            {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+        ]
+
+    @staticmethod
+    def _mark_hit(hit: CacheHit, trace: RequestTrace) -> None:
+        trace.cache = "hit"
+        trace.provider, trace.model = hit.served_by, hit.model
 
     def _chain(self, alias: str) -> list[Target]:
         entry = self.cfg.model_aliases.get(alias)
@@ -70,8 +187,15 @@ class Pipeline:
     async def complete(
         self, alias: str, req: ChatRequest, key: VirtualKey, trace: RequestTrace
     ) -> PipelineResult:
+        alias, route = await self._resolve(alias, req, trace)
         chain = self._chain(alias)
-        # Cache slot (S15) goes here: a hit costs $0 and skips the budget check.
+        slot = await self._slot(req, key)
+        hit = await self._lookup(alias, key, slot)
+        if hit is not None:  # a hit costs $0 and skips the budget check
+            self._mark_hit(hit, trace)
+            return PipelineResult(
+                self._hit_body(hit, trace), hit.served_by, Decimal(0), False, trace.request_id, "hit", route
+            )
         await self.budget.check(key.id, key.monthly_budget_usd)
         trace.cache = "miss"
         t0 = time.perf_counter()
@@ -83,8 +207,15 @@ class Pipeline:
         trace.fallback, trace.retries = done.fallback, done.retries
         trace.cost = self._cost(done.target.model, done.response.usage, trace)
         await self.budget.settle(key.id, trace.cost)
+        await self._store(alias, key, slot, done.response.body, done.target.provider)
         return PipelineResult(
-            done.response.body, done.target.provider, trace.cost, done.fallback, trace.request_id
+            done.response.body,
+            done.target.provider,
+            trace.cost,
+            done.fallback,
+            trace.request_id,
+            "miss",
+            route,
         )
 
     async def stream(
@@ -96,7 +227,13 @@ class Pipeline:
         finish: Callable[[str, str | None], None],
     ) -> StreamPlan:
         """`finish(status, error_type)` enqueues the usage event once the stream has ended."""
+        alias, route = await self._resolve(alias, req, trace)
         chain = self._chain(alias)
+        hit = await self._lookup(alias, key, await self._slot(req, key))
+        if hit is not None:
+            self._mark_hit(hit, trace)
+            body = CachedStream(self._hit_chunks(hit, trace), lambda: finish("cache_hit", None))
+            return StreamPlan(hit.served_by, False, trace.request_id, body, "hit", route)
         await self.budget.check(key.id, key.monthly_budget_usd)
         trace.cache = "miss"
         t0 = time.perf_counter()
@@ -119,4 +256,6 @@ class Pipeline:
             opened.fallback,
             trace.request_id,
             Relay(opened, finalize),
+            "miss",
+            route,
         )

@@ -96,10 +96,35 @@ class Relay:
             log.exception("stream_finalize_failed")
 
 
+class CachedStream:
+    """A cache hit as a stream: one content chunk, a final chunk, [DONE]. Costs nothing."""
+
+    def __init__(self, chunks: list[dict[str, Any]], finish: Callable[[], None]) -> None:
+        self._chunks = chunks
+        self._finish = finish
+        self._closed = False
+
+    def __aiter__(self) -> AsyncIterator[bytes]:
+        return self._run()
+
+    async def _run(self) -> AsyncIterator[bytes]:
+        try:
+            for chunk in self._chunks:
+                yield encode(chunk)
+            yield DONE
+        finally:
+            self.close()
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._finish()
+
+
 class RelayResponse(StreamingResponse):
     """StreamingResponse that always closes its relay, even if iteration never began."""
 
-    def __init__(self, relay: Relay, **kwargs: Any) -> None:
+    def __init__(self, relay: Relay | CachedStream, **kwargs: Any) -> None:
         super().__init__(relay, **kwargs)
         self._relay = relay
 

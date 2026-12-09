@@ -70,17 +70,19 @@ async def chat_completions(body: ChatBody, request: Request) -> Response:
             headers={
                 **STREAM_HEADERS,
                 "x-prism-provider": plan.provider,
-                "x-prism-cache": "miss",
+                "x-prism-cache": plan.cache,
+                **({"x-prism-route": plan.route} if plan.route else {}),
                 "x-prism-fallback": "true" if plan.fallback else "false",
                 "x-prism-request-id": plan.request_id,
             },
         )
-    state.usage.enqueue(build_event(trace, "ok"))
+    state.usage.enqueue(build_event(trace, "cache_hit" if result.cache == "hit" else "ok"))
     return JSONResponse(
         result.body,
         headers={
             "x-prism-provider": result.provider,
-            "x-prism-cache": "miss",
+            "x-prism-cache": result.cache,
+            **({"x-prism-route": result.route} if result.route else {}),
             "x-prism-fallback": "true" if result.fallback else "false",
             "x-prism-cost-usd": format_usd(result.cost),
             "x-prism-request-id": result.request_id,

@@ -15,5 +15,6 @@
   },
   "retry": {"max_attempts": 3, "initial_backoff_ms": 200, "backoff_multiplier": 2, "jitter": 0.2},
   "failover_deadline_s": 10,
+  "cache_threshold_overrides": {"*": 0.859},
   "limits": {"max_body_bytes": 262144, "max_messages": 64, "max_tokens_ceiling": {"fast": 2048, "smart": 4096, "live": 2048}}
 }

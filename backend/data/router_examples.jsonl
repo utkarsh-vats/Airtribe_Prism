@@ -1,0 +1,61 @@
+{"id": "ex_fast_01", "tier": "fast", "prompt": "Translate 'good morning, how are you?' into Spanish."}
+{"id": "ex_fast_02", "tier": "fast", "prompt": "Define the word 'idempotent' in one sentence."}
+{"id": "ex_fast_03", "tier": "fast", "prompt": "Who wrote the novel Pride and Prejudice?"}
+{"id": "ex_fast_04", "tier": "fast", "prompt": "Rewrite this sentence to be more formal: hey, can u send me the report asap?"}
+{"id": "ex_fast_05", "tier": "fast", "prompt": "Extract all email addresses from the following text: Contact alice@example.com or bob@test.org for details."}
+{"id": "ex_fast_06", "tier": "fast", "prompt": "Convert 5 kilometres to miles."}
+{"id": "ex_fast_07", "tier": "fast", "prompt": "What does the acronym HTTP stand for?"}
+{"id": "ex_fast_08", "tier": "fast", "prompt": "Is 91 divisible by 7? Answer yes or no."}
+{"id": "ex_fast_09", "tier": "fast", "prompt": "Rephrase 'the meeting has been postponed' in a friendlier tone."}
+{"id": "ex_fast_10", "tier": "fast", "prompt": "List the days of the week in French."}
+{"id": "ex_fast_11", "tier": "fast", "prompt": "Here is a long meeting transcript: Anna opened the session at 9:00 and reviewed last week's notes. Ben then presented the quarterly numbers for roughly forty minutes, followed by a long discussion about hiring plans, office space, and the holiday schedule. Carla asked about the printer contract and Dan reminded everybody about the security training. The session closed at 10:30 with no further business. What time did the session close?"}
+{"id": "ex_fast_12", "tier": "fast", "prompt": "What is the plural of 'cactus'?"}
+{"id": "ex_fast_13", "tier": "fast", "prompt": "Summarise in one line: The library will be closed on Monday for maintenance and reopen on Tuesday at 8 am."}
+{"id": "ex_fast_14", "tier": "fast", "prompt": "Give me a synonym for 'happy'."}
+{"id": "ex_fast_15", "tier": "fast", "prompt": "What is the chemical symbol for gold?"}
+{"id": "ex_fast_16", "tier": "fast", "prompt": "Fix the capitalisation: the quick brown fox jumps over the lazy dog."}
+{"id": "ex_fast_17", "tier": "fast", "prompt": "Copy the third word of this sentence: Seven brave sailors crossed the sea."}
+{"id": "ex_fast_18", "tier": "fast", "prompt": "What year did the Berlin Wall fall?"}
+{"id": "ex_fast_19", "tier": "fast", "prompt": "Spell 'necessary' backwards."}
+{"id": "ex_fast_20", "tier": "fast", "prompt": "From this CSV row, extract the city: 1042,Maria Lopez,Lisbon,Portugal,2024-03-11. Only the city please."}
+{"id": "ex_fast_21", "tier": "fast", "prompt": "Write a haiku about autumn leaves."}
+{"id": "ex_fast_22", "tier": "fast", "prompt": "Turn this list into a comma-separated line: apples / pears / plums / figs."}
+{"id": "ex_fast_23", "tier": "fast", "prompt": "What is the square root of 144?"}
+{"id": "ex_fast_24", "tier": "fast", "prompt": "Here is an incredibly long product description: This stainless steel water bottle keeps drinks cold for twenty-four hours and hot for twelve. It features a leak-proof lid, a wide mouth for ice cubes, a powder-coated grip, and fits in most cup holders. Available in five colours and three sizes, it ships in recyclable packaging and carries a lifetime warranty. How many colours is the bottle available in?"}
+{"id": "ex_fast_25", "tier": "fast", "prompt": "Translate 'where is the train station' into German."}
+{"id": "ex_fast_26", "tier": "fast", "prompt": "Name the largest planet in the solar system."}
+{"id": "ex_fast_27", "tier": "fast", "prompt": "Uppercase this text: deployment finished successfully."}
+{"id": "ex_fast_28", "tier": "fast", "prompt": "What does 'CPU' mean?"}
+{"id": "ex_fast_29", "tier": "fast", "prompt": "Reword 'we regret to inform you' so it sounds less stiff."}
+{"id": "ex_fast_30", "tier": "fast", "prompt": "How many minutes are in three hours?"}
+{"id": "ex_fast_31", "tier": "fast", "prompt": "Define 'latency' in plain words."}
+{"id": "ex_smart_01", "tier": "smart", "prompt": "Prove that the sum of two even integers is always even."}
+{"id": "ex_smart_02", "tier": "smart", "prompt": "Estimate how many piano tuners work in a city of two million people, and show your assumptions."}
+{"id": "ex_smart_03", "tier": "smart", "prompt": "My service returns 500 errors only under load and only after about ten minutes of uptime. What are the likely causes, and how would you debug it?"}
+{"id": "ex_smart_04", "tier": "smart", "prompt": "Design a rate limiter for a multi-region API that must stay accurate under partitions. Justify the trade-offs."}
+{"id": "ex_smart_05", "tier": "smart", "prompt": "Compare optimistic and pessimistic locking for a booking system and recommend one."}
+{"id": "ex_smart_06", "tier": "smart", "prompt": "Explain why quicksort has O(n^2) worst-case complexity but is still widely used."}
+{"id": "ex_smart_07", "tier": "smart", "prompt": "Write a migration plan to move a 2 TB Postgres database to a new major version with under five minutes of downtime."}
+{"id": "ex_smart_08", "tier": "smart", "prompt": "Disprove: every continuous function is differentiable."}
+{"id": "ex_smart_09", "tier": "smart", "prompt": "Architect a notification system that handles ten million users, and explain the consistency guarantees you choose."}
+{"id": "ex_smart_10", "tier": "smart", "prompt": "Why does adding more threads sometimes make this program slower? Walk through the root cause analysis."}
+{"id": "ex_smart_11", "tier": "smart", "prompt": "Given a CAP-theorem partition, explain how a shopping cart service should behave and justify your recommendation."}
+{"id": "ex_smart_12", "tier": "smart", "prompt": "Prove by induction that 1 + 2 + ... + n = n(n+1)/2."}
+{"id": "ex_smart_13", "tier": "smart", "prompt": "Estimate the storage required to keep one year of logs for a service handling 5,000 requests per second. State assumptions."}
+{"id": "ex_smart_14", "tier": "smart", "prompt": "Here is a short stack trace: NullPointerException at OrderService.java:88 after a refactor. What is the root cause likely to be and how should I fix it?"}
+{"id": "ex_smart_15", "tier": "smart", "prompt": "Design a cache invalidation strategy for a product catalogue that is read heavily but updated by many teams."}
+{"id": "ex_smart_16", "tier": "smart", "prompt": "Explain how and why Raft prevents two leaders in the same term."}
+{"id": "ex_smart_17", "tier": "smart", "prompt": "Is it better to shard by user id or by region for a global chat app? Justify with trade-offs."}
+{"id": "ex_smart_18", "tier": "smart", "prompt": "Derive the time complexity of building a heap from an unsorted array and explain why it is not O(n log n)."}
+{"id": "ex_smart_19", "tier": "smart", "prompt": "Review this plan and recommend improvements: we deploy on Fridays, skip staging, and roll back by redeploying the previous image."}
+{"id": "ex_smart_20", "tier": "smart", "prompt": "Debug: my async function sometimes returns before the database write finishes. What are the possible races?"}
+{"id": "ex_smart_21", "tier": "smart", "prompt": "Here is a very long background document about our company history, products, and culture, spanning many paragraphs of marketing text about founders, offices and awards. Given all that, design a go-to-market strategy for entering the Japanese market and justify each decision."}
+{"id": "ex_smart_22", "tier": "smart", "prompt": "Compare event sourcing with a plain CRUD model for an accounting ledger and recommend an approach."}
+{"id": "ex_smart_23", "tier": "smart", "prompt": "How would you design a recommendation system cold-start strategy, and why would it beat a popularity baseline?"}
+{"id": "ex_smart_24", "tier": "smart", "prompt": "Argue for or against microservices for a five-person startup, with concrete trade-offs."}
+{"id": "ex_smart_25", "tier": "smart", "prompt": "Show that the halting problem is undecidable, step by step."}
+{"id": "ex_smart_26", "tier": "smart", "prompt": "A distributed lock held by a paused process expired and two workers wrote the same record. Explain the failure and propose a fix such as fencing tokens."}
+{"id": "ex_smart_27", "tier": "smart", "prompt": "Explain why this SQL query is slow and how you would restructure indexes: SELECT * FROM orders o JOIN items i ON i.order_id = o.id WHERE o.created_at > now() - interval '7 days'."}
+{"id": "ex_smart_28", "tier": "smart", "prompt": "Estimate the carbon footprint of training a large language model and justify the main drivers."}
+{"id": "ex_smart_29", "tier": "smart", "prompt": "Why might eventual consistency be acceptable for likes but not for bank balances? Reason it through."}
+{"id": "ex_smart_30", "tier": "smart", "prompt": "Plan a zero-downtime migration from a monolith database to per-service databases, including rollback."}

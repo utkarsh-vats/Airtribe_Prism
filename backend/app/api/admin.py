@@ -104,4 +104,12 @@ async def keys(request: Request) -> dict[str, Any]:
     return {"data": out}
 
 
+@guarded.get("/cache/stats")
+async def cache_stats(request: Request) -> dict[str, int]:
+    cache = getattr(request.app.state, "cache", None)
+    if cache is None:
+        return {"entries": 0, "live_entries": 0, "total_hits": 0}
+    return await cache.stats()
+
+
 router.include_router(guarded)

@@ -15,8 +15,15 @@ def _text(content: Any) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        return " ".join(p.get("text", "") for p in content if isinstance(p, dict))
+        parts = (p.get("text") for p in content if isinstance(p, dict) and p.get("type") == "text")
+        return " ".join(t for t in parts if isinstance(t, str) and t)
     return ""
+
+
+def _has_non_text(content: Any) -> bool:
+    return isinstance(content, list) and any(
+        not isinstance(p, dict) or p.get("type") != "text" for p in content
+    )
 
 
 def last_user_text(messages: list[dict[str, Any]]) -> str:
@@ -48,6 +55,8 @@ def is_cacheable(req: ChatRequest, cache_enabled: bool) -> bool:
     if temp is not None and temp > MAX_CACHEABLE_TEMPERATURE:
         return False
     if req.extra.get("n") not in (None, 1):
+        return False
+    if any(_has_non_text(m.get("content")) for m in req.messages):  # the text alone doesn't identify it
         return False
     text = last_user_text(req.messages)
     return bool(text) and not _TIME_WORDS.search(text)

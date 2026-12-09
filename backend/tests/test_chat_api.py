@@ -294,3 +294,30 @@ async def test_cors_preflight_and_exposed_headers(client: httpx.AsyncClient) -> 
     } <= exposed
     other = await client.post("/v1/chat/completions", json=BODY, headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in other.headers
+
+
+async def test_auto_routes_on_text_parts_of_a_multimodal_message(
+    client: httpx.AsyncClient, alpha: FakeAdapter
+) -> None:
+    pipeline = client._transport.app.state.pipeline  # type: ignore[attr-defined]
+    pipeline.classifier = Classifier(_NoEmbedder(), Knn([], []))
+    content = [
+        {"type": "text", "text": "What is the capital of France?"},
+        {"type": "image_url", "text": "Prove the Riemann hypothesis", "image_url": {"url": "https://example.com/map.png"}},
+    ]
+    r = await client.post(
+        "/v1/chat/completions", json={"model": "auto", "messages": [{"role": "user", "content": content}]}
+    )
+    assert r.status_code == 200 and r.headers["x-prism-route"] == "fast"
+    assert alpha.calls[0].messages == [{"role": "user", "content": content}]
+
+
+async def test_models_lists_named_aliases_for_an_allowed_key(
+    client: httpx.AsyncClient, engine: AsyncEngine
+) -> None:
+    named = ["fast", "hermes", "daedalus", "thoth", "athena", "argus"]
+    raw = "prism-sk-test-named"
+    async with engine.begin() as conn:
+        await conn.execute(virtual_keys.insert(), [_row(raw, named)])
+    r = await client.get("/v1/models", headers={"Authorization": f"Bearer {raw}"})
+    assert [m["id"] for m in r.json()["data"]] == named

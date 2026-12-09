@@ -1,17 +1,17 @@
-## smoke against the container (docker compose gateway), 2026-12-09T09:18:03Z
+## smoke against the container (rebuilt after uv/GATEWAY_CONFIG pins), 2026-12-09T09:57:37Z
 
 [1] Non-streaming completion + header contract
   PASS  returns 200  (got 200)
   PASS  body has choices and usage
   PASS  header x-prism-provider present  (alpha)
   PASS  header x-prism-cache present  (miss)
-  PASS  header x-prism-cost-usd present  (0.00001617)
+  PASS  header x-prism-cost-usd present  (0.00001485)
   PASS  first request is a cache miss  (miss)
 
 [2] Streaming
   PASS  returns 200  (got 200)
   PASS  content-type is text/event-stream  (text/event-stream; charset=utf-8)
-  PASS  received multiple SSE chunks  (24 data lines)
+  PASS  received multiple SSE chunks  (22 data lines)
   PASS  stream ends with [DONE]
 
 [3] Auth

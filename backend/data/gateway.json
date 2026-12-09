@@ -13,11 +13,16 @@
     "fast": {"primary": "alpha/alpha-small", "fallbacks": ["beta/beta-small"]},
     "smart": {"primary": "alpha/alpha-large", "fallbacks": ["beta/beta-large"]},
     "live": {"primary": "openrouter/openai/gpt-6-luna", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
+    "hermes": {"primary": "openrouter/qwen/qwen3.5-flash-02-23", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
+    "daedalus": {"primary": "openrouter/deepseek/deepseek-v4.1-flash", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
+    "thoth": {"primary": "openrouter/anthropic/claude-haiku-5.5", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
+    "athena": {"primary": "openrouter/google/gemini-3.7-flash", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
+    "argus": {"primary": "openrouter/google/gemini-3.5-flash-lite", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
     "auto": {"route_by_difficulty": {"simple": "fast", "complex": "smart"}}
   },
   "pricing": {"default_markup_pct": "10", "provider_markup_pct": {}},
   "retry": {"max_attempts": 3, "initial_backoff_ms": 200, "backoff_multiplier": 2, "jitter": 0.2},
   "failover_deadline_s": 10,
   "cache_threshold_overrides": {"*": 0.859},
-  "limits": {"max_body_bytes": 262144, "max_messages": 64, "max_tokens_ceiling": {"fast": 2048, "smart": 4096, "live": 2048}}
+  "limits": {"max_body_bytes": 262144, "max_messages": 64, "max_tokens_ceiling": {"fast": 2048, "smart": 4096, "live": 2048, "hermes": 2048, "daedalus": 2048, "thoth": 2048, "athena": 2048, "argus": 2048}}
 }

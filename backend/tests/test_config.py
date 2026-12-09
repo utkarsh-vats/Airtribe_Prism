@@ -22,7 +22,7 @@ def _write(tmp_path: Path, mutate: Callable[[dict[str, Any]], object]) -> Path:
 
 def test_shipped_config_is_valid() -> None:
     cfg = load_config(DATA / "gateway.json", load_prices(PRICES))
-    assert set(cfg.model_aliases) == {"fast", "smart", "live", "auto"}
+    assert set(cfg.model_aliases) == {"fast", "smart", "live", "auto", "hermes", "daedalus", "thoth", "athena", "argus"}
 
 
 def test_prices_are_decimal() -> None:

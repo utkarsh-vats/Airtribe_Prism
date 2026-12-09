@@ -181,3 +181,31 @@ async def test_cache_hit_served_when_budget_is_exhausted(
     hit = await ask(c, "What are the steps to reset my password?")
     assert hit.status_code == 200 and hit.headers["x-prism-cache"] == "hit"
     assert hit.headers["x-prism-cost-usd"] == "0"
+
+
+def _multimodal(text: str, url: str) -> list[dict]:
+    return [{"role": "user", "content": [
+        {"type": "text", "text": text},
+        {"type": "image_url", "image_url": {"url": url}},
+    ]}]
+
+
+async def test_multimodal_message_passes_through_and_skips_cache(
+    env: tuple[httpx.AsyncClient, FakeAdapter]
+) -> None:
+    c, alpha = env
+    prompt = "How do I reset my password?"
+    headers = {"Authorization": f"Bearer {KEY_A}"}
+    sent = _multimodal(prompt, "https://example.com/a.png")
+    first = await c.post("/v1/chat/completions", json={"model": "fast", "messages": sent}, headers=headers)
+    other = await c.post(
+        "/v1/chat/completions",
+        json={"model": "fast", "messages": _multimodal(prompt, "https://example.com/b.png")},
+        headers=headers,
+    )
+    assert first.status_code == other.status_code == 200
+    assert alpha.calls[0].messages == sent  # content array reaches the provider unchanged
+    assert first.headers["x-prism-cache"] == other.headers["x-prism-cache"] == "miss"
+    assert len(alpha.calls) == 2  # same text, different image: never served from cache
+    plain = await ask(c, prompt)
+    assert plain.headers["x-prism-cache"] == "miss"  # nothing was stored for the image requests

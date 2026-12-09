@@ -43,6 +43,24 @@ class NotFoundError(PrismError):
     error_type = "not_found_error"
 
 
+class BudgetExceededError(PrismError):
+    status_code = 402
+    error_type = "insufficient_quota"
+    code = "budget_exceeded"
+
+
+class RateLimitError(PrismError):
+    status_code = 429
+    error_type = "rate_limit_error"
+    code = "rate_limit_exceeded"
+
+
+class ServiceUnavailableError(PrismError):
+    status_code = 503
+    error_type = "server_error"
+    code = "service_unavailable"
+
+
 class UpstreamError(PrismError):
     status_code = 502
     error_type = "upstream_error"
@@ -58,7 +76,7 @@ async def _prism_handler(_: Request, exc: Exception) -> JSONResponse:
     return _response(exc)
 
 
-async def _validation_handler(_: Request, exc: Exception) -> JSONResponse:
+async def validation_handler(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)
     first = exc.errors()[0] if exc.errors() else {}
     where = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
@@ -68,4 +86,4 @@ async def _validation_handler(_: Request, exc: Exception) -> JSONResponse:
 
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(PrismError, _prism_handler)
-    app.add_exception_handler(RequestValidationError, _validation_handler)
+    app.add_exception_handler(RequestValidationError, validation_handler)

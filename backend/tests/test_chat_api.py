@@ -10,10 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.config import load_config
 from app.db import virtual_keys
 from app.gateway.auth import Authenticator, hash_key
+from app.gateway.budget import BudgetTracker
 from app.gateway.pipeline import Pipeline
+from app.gateway.ratelimit import RateLimiter
 from app.ids import new_id
 from app.main import create_app
 from app.metering.pricing import load_prices
+from app.metering.usage_writer import UsageWriter
 from app.providers.base import ErrorKind, ProviderError
 from app.providers.fake import FakeAdapter
 from app.settings import get_settings
@@ -77,8 +80,13 @@ async def client(
     prices = load_prices(PRICES)
     cfg = load_config(DATA / "gateway.json", prices)
     app = create_app()
-    app.state.pipeline = Pipeline(cfg, prices, {"alpha": alpha, "beta": FakeAdapter("beta")})
+    budget = BudgetTracker(redis, engine)
+    app.state.pipeline = Pipeline(
+        cfg, prices, {"alpha": alpha, "beta": FakeAdapter("beta")}, budget
+    )
     app.state.auth = Authenticator(engine, redis)
+    app.state.limiter = RateLimiter(redis)
+    app.state.usage = UsageWriter(engine)  # not started: events just queue
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://t", headers={"Authorization": f"Bearer {GOOD}"}

@@ -67,9 +67,19 @@ class OpenAICompatibleAdapter:
         return body
 
     async def complete(self, req: ChatRequest) -> ChatResponse:
+        http_req = self._client.build_request(
+            "POST", "/chat/completions", json=self._payload(req, False)
+        )
         try:
             async with asyncio.timeout(self._total):
-                resp = await self._client.post("/chat/completions", json=self._payload(req, False))
+                # first_byte bounds the wait for response headers; total bounds the whole call.
+                resp = await asyncio.wait_for(
+                    self._client.send(http_req, stream=True), self._first_byte
+                )
+                try:
+                    await resp.aread()
+                finally:
+                    await resp.aclose()
         except TimeoutError:
             raise ProviderError(ErrorKind.TIMEOUT, None, "provider timed out") from None
         except httpx.HTTPError as exc:

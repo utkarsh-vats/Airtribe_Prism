@@ -6,26 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db import request_logs, usage_daily, virtual_keys
-from app.errors import NotFoundError
-from app.gateway.auth import hash_key
 from app.money import format_usd
-
-
-async def resolve_key(engine: AsyncEngine, raw: str) -> UUID:
-    """`key` query params accept the raw virtual key (as in the brief) or the key's UUID."""
-    try:
-        return UUID(raw)
-    except ValueError:
-        pass
-    async with engine.connect() as conn:
-        found = (
-            await conn.execute(
-                select(virtual_keys.c.id).where(virtual_keys.c.key_hash == hash_key(raw))
-            )
-        ).scalar_one_or_none()
-    if found is None:
-        raise NotFoundError("Unknown key")
-    return found
 
 
 def _window(stmt: Any, key_id: UUID | None, start: date | None, end: date | None) -> Any:

@@ -1,0 +1,214 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from decimal import Decimal
+
+import httpx
+import pytest
+from redis.asyncio import Redis
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.config import load_config
+from app.db import virtual_keys
+from app.gateway import streaming
+from app.gateway.auth import Authenticator, hash_key
+from app.gateway.budget import BudgetTracker
+from app.gateway.executor import OpenedStream, Target
+from app.gateway.pipeline import Pipeline
+from app.gateway.ratelimit import RateLimiter
+from app.ids import new_id
+from app.main import create_app
+from app.metering.events import UsageEvent
+from app.metering.pricing import load_prices
+from app.metering.usage_writer import UsageWriter
+from app.providers.base import ChatChunk, ErrorKind, ProviderError, Usage
+from app.providers.fake import FakeAdapter
+from app.settings import get_settings
+from tests.test_config import DATA, PRICES
+
+KEY = "sk-stream-test"
+BODY = {"model": "fast", "stream": True, "messages": [{"role": "user", "content": "hi"}]}
+KEY_ID = new_id()
+
+
+def _chunks() -> list[ChatChunk]:
+    return [
+        ChatChunk({"choices": [{"delta": {"content": "a"}}]}),
+        ChatChunk({"choices": [{"delta": {"content": "b"}}]}),
+        ChatChunk(
+            {"choices": [], "usage": {"prompt_tokens": 1000, "completion_tokens": 500}},
+            Usage(1000, 500),
+        ),
+    ]
+
+
+@pytest.fixture
+async def redis() -> AsyncIterator[Redis]:
+    r = Redis.from_url(get_settings().redis_url.rsplit("/", 1)[0] + "/15")
+    await r.flushdb()
+    yield r
+    await r.flushdb()
+    await r.aclose()
+
+
+class Env:
+    def __init__(
+        self, client: httpx.AsyncClient, alpha, beta, writer: UsageWriter, redis: Redis, budget
+    ):
+        self.client, self.alpha, self.beta, self.writer, self.redis, self.budget = (
+            client,
+            alpha,
+            beta,
+            writer,
+            redis,
+            budget,
+        )
+
+    async def post(self) -> httpx.Response:
+        r = await self.client.post("/v1/chat/completions", json=BODY)
+        await asyncio.gather(*streaming._background)  # finalisers have run
+        return r
+
+    def events(self) -> list[UsageEvent]:
+        q = self.writer._queue
+        return [q.get_nowait() for _ in range(q.qsize())]
+
+    async def spent_nano(self) -> int:
+        from datetime import UTC, datetime
+
+        return int(await self.redis.get(self.budget.counter_key(KEY_ID, datetime.now(UTC))) or 0)
+
+
+@pytest.fixture
+async def env(engine: AsyncEngine, redis: Redis) -> AsyncIterator[Env]:
+    async with engine.begin() as conn:
+        await conn.execute(text("TRUNCATE virtual_keys"))
+        await conn.execute(
+            virtual_keys.insert().values(
+                id=KEY_ID,
+                key_hash=hash_key(KEY),
+                key_prefix=KEY[:12],
+                team="t",
+                monthly_budget_usd=Decimal(5),
+                rpm=60,
+                allowlist=["fast"],
+                cache_enabled=False,
+                status="active",
+            )
+        )
+    alpha, beta = FakeAdapter("alpha"), FakeAdapter("beta")
+    prices = load_prices(PRICES)
+    cfg = load_config(DATA / "gateway.json", prices)
+    budget = BudgetTracker(redis, engine)
+    app = create_app()
+    app.state.pipeline = Pipeline(cfg, prices, {"alpha": alpha, "beta": beta}, budget)
+    app.state.auth = Authenticator(engine, redis)
+    app.state.limiter = RateLimiter(redis)
+    writer = app.state.usage = UsageWriter(engine)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://t",
+        headers={"Authorization": f"Bearer {KEY}"},
+    ) as c:
+        yield Env(c, alpha, beta, writer, redis, budget)
+
+
+def _data_lines(body: str) -> list[str]:
+    return [line[6:] for line in body.split("\n\n") if line.startswith("data: ")]
+
+
+async def test_chunks_forwarded_in_order_with_headers(env: Env) -> None:
+    env.alpha.set_stream(_chunks())
+    r = await env.post()
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    assert r.headers["cache-control"] == "no-cache" and r.headers["x-accel-buffering"] == "no"
+    assert r.headers["x-prism-provider"] == "alpha" and r.headers["x-prism-fallback"] == "false"
+    assert "x-prism-cost-usd" not in r.headers and r.headers["x-prism-request-id"]
+    lines = _data_lines(r.text)
+    assert lines[-1] == "[DONE]"
+    assert [json.loads(x) for x in lines[:-1]] == [c.data for c in _chunks()]
+    assert (
+        env.alpha.calls[0].extra == {}
+    )  # stream flag is the adapter's job, not passed through twice
+
+
+async def test_usage_settled_and_logged(env: Env) -> None:
+    env.alpha.set_stream(_chunks())
+    r = await env.post()
+    assert await env.spent_nano() == 450_000  # 0.00045 USD
+    (ev,) = env.events()
+    assert (ev.status, ev.stream, ev.prompt_tokens, ev.completion_tokens) == ("ok", True, 1000, 500)
+    assert ev.cost_usd == Decimal("0.00045") and str(ev.id) == r.headers["x-prism-request-id"]
+
+
+async def test_failover_before_first_chunk(env: Env) -> None:
+    env.alpha.queue(ProviderError(ErrorKind.DOWN, 503, "down"))
+    env.beta.set_stream(_chunks())
+    r = await env.post()
+    assert r.status_code == 200
+    assert (r.headers["x-prism-provider"], r.headers["x-prism-fallback"]) == ("beta", "true")
+    (ev,) = env.events()
+    assert (ev.resolved_provider, ev.fallback, ev.retries) == ("beta", True, 1)
+
+
+async def test_mid_stream_error_emits_error_event_and_done(env: Env) -> None:
+    env.alpha.set_stream(_chunks()[:1], abort_with=ProviderError(ErrorKind.TIMEOUT, None, "idle"))
+    r = await env.post()
+    assert r.status_code == 200
+    lines = _data_lines(r.text)
+    assert lines[-1] == "[DONE]" and json.loads(lines[-2])["error"]["type"] == "upstream_error"
+    assert env.beta.calls == []  # no splicing onto another provider
+    (ev,) = env.events()
+    assert ev.status == "stream_aborted" and ev.cost_usd == 0
+    assert await env.spent_nano() == 0  # no usage received → not billed
+
+
+async def test_all_providers_down_before_first_chunk_is_502(env: Env) -> None:
+    env.alpha.queue(ProviderError(ErrorKind.DOWN, 503, "x"))
+    env.beta.queue(ProviderError(ErrorKind.DOWN, 503, "x"))
+    r = await env.client.post("/v1/chat/completions", json=BODY)
+    assert r.status_code == 502 and r.json()["error"]["type"] == "upstream_error"
+    assert [e.status for e in env.events()] == ["upstream_error"]
+
+
+async def _relay(usage_in_first: Usage | None = None):
+    closed = asyncio.Event()
+
+    async def upstream() -> AsyncIterator[ChatChunk]:
+        try:
+            for i in range(100):
+                yield ChatChunk({"n": i})
+                await asyncio.sleep(0)
+        finally:
+            closed.set()
+
+    chunks = upstream()
+    first = await chunks.__anext__()
+    if usage_in_first:
+        first = ChatChunk(first.data, usage_in_first)
+    opened = OpenedStream(Target("alpha", "alpha-small"), False, 0, first, chunks)
+    seen: list[tuple[str, str | None, Usage | None]] = []
+
+    async def finalize(status: str, err: str | None, usage: Usage | None) -> None:
+        seen.append((status, err, usage))
+
+    return streaming.Relay(opened, finalize), closed, seen
+
+
+async def test_client_disconnect_mid_stream_closes_upstream_and_is_logged() -> None:
+    relay, closed, seen = await _relay()
+    gen = relay.__aiter__()
+    await gen.__anext__()
+    await gen.aclose()  # what Starlette does when the client goes away
+    await asyncio.gather(*streaming._background)
+    assert closed.is_set() and seen == [("client_disconnected", None, None)]
+
+
+async def test_disconnect_before_iteration_still_finalizes_once() -> None:
+    relay, closed, seen = await _relay(Usage(7, 8))
+    relay.close()  # RelayResponse.__call__ does this when send() is cancelled before the first chunk
+    relay.close()
+    await asyncio.gather(*streaming._background)
+    assert closed.is_set()
+    assert seen == [("client_disconnected", None, Usage(7, 8))]  # usage seen so far is still billed

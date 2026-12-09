@@ -138,10 +138,12 @@ async def test_guard(client: httpx.AsyncClient) -> None:
 async def test_usage_totals_and_filters(client: httpx.AsyncClient) -> None:
     h = await _auth(client)
     today = datetime.now(UTC).date().isoformat()
-    r = await client.get("/admin/usage", params={"key": RAW, "from": today, "to": today}, headers=h)
+    r = await client.get(
+        "/admin/usage", params={"key_id": str(KEY_ID), "from": today, "to": today}, headers=h
+    )
     assert r.status_code == 200
     assert r.json() == {
-        "key": str(KEY_ID),
+        "key_id": str(KEY_ID),
         "from": today,
         "to": today,
         "requests": 5,
@@ -153,14 +155,18 @@ async def test_usage_totals_and_filters(client: httpx.AsyncClient) -> None:
     }
     everything = (await client.get("/admin/usage", headers=h)).json()
     assert everything["requests"] == 15 and everything["cost_usd"] == "1.00135"
-    assert (await client.get("/admin/usage", params={"key": "ghost"}, headers=h)).status_code == 404
+    legacy = await client.get("/admin/usage", params={"key": RAW}, headers=h)
+    assert legacy.status_code == 400 and RAW not in legacy.text  # never widens to all keys
+    assert (
+        await client.get("/admin/usage", params={"key_id": "ghost"}, headers=h)
+    ).status_code == 400
 
 
 async def test_usage_daily_shape(client: httpx.AsyncClient) -> None:
     h = await _auth(client)
-    data = (await client.get("/admin/usage/daily", params={"key": str(KEY_ID)}, headers=h)).json()[
-        "data"
-    ]
+    data = (
+        await client.get("/admin/usage/daily", params={"key_id": str(KEY_ID)}, headers=h)
+    ).json()["data"]
     assert data[0]["day"] == "2020-01-01" and len(data) == 2
     assert set(data[1]) == {
         "day",
@@ -191,7 +197,7 @@ async def test_logs_cursor_pagination_and_filters(client: httpx.AsyncClient) -> 
     first = (await client.get("/admin/logs", params={"limit": 1}, headers=h)).json()["data"][0]
     assert first["cost_usd"] == "0.00045" and first["key_id"] == str(KEY_ID)
     only_ok = (
-        await client.get("/admin/logs", params={"status": "ok", "key": RAW}, headers=h)
+        await client.get("/admin/logs", params={"status": "ok", "key_id": str(KEY_ID)}, headers=h)
     ).json()
     assert len(only_ok["data"]) == 3 and {r["status"] for r in only_ok["data"]} == {"ok"}
     assert (await client.get("/admin/logs", params={"limit": 0}, headers=h)).status_code == 400
@@ -205,21 +211,3 @@ async def test_keys_listing_has_no_hashes_and_month_spend(client: httpx.AsyncCli
     assert (k["team"], k["allowlist"], k["monthly_budget_usd"]) == ("search", ["fast"], "5")
     assert k["spent_month_usd"] == "0.00135"  # this month's usage_daily only
     assert k["remaining_usd"] == "4.99865"
-
-
-def test_access_log_redacts_raw_key() -> None:
-    import logging
-
-    rec = logging.LogRecord(
-        "uvicorn.access",
-        20,
-        "",
-        0,
-        '%s - "%s %s HTTP/%s" %d',
-        ("127.0.0.1:1", "GET", "/admin/usage?key=sk-secret&from=2026-12-09", "1.1", 200),
-        None,
-    )
-    from app.main import _RedactKeyParam
-
-    _RedactKeyParam().filter(rec)
-    assert "sk-secret" not in rec.getMessage() and "from=2026-12-09" in rec.getMessage()

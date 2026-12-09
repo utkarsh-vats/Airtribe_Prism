@@ -1,5 +1,3 @@
-import logging
-import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -54,21 +52,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await close()
         for provider in app.state.pipeline.providers.values():
             await provider.aclose()
-
-
-class _RedactKeyParam(logging.Filter):
-    """The admin API accepts a raw virtual key as `?key=`; keep it out of access logs."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.args, tuple):
-            record.args = tuple(
-                re.sub(r"([?&]key=)[^&\s]*", r"[redacted]", a) if isinstance(a, str) else a
-                for a in record.args
-            )
-        return True
-
-
-logging.getLogger("uvicorn.access").addFilter(_RedactKeyParam())
 
 
 def create_app() -> FastAPI:

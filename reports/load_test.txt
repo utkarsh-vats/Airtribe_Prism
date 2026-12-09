@@ -1,21 +1,23 @@
-## load test (S10, 2026-12-09T07:13:33Z) — burst of 30, concurrency 10, rpm 10
+## load test (S10 re-run, 2026-12-09T07:30:31Z) — burst 30, concurrency 10, rpm 10, key_id=01a24fc0-fb64-7285-ab04-e7b6824569f3
 Bursting 30 requests at concurrency 10 ...
 
-Burst finished in 6.9s
+Burst finished in 7.4s
   accepted (200):      10
   rate limited (429):  20
-  latency avg/p95 ms:  2772 / 2782
+  latency avg/p95 ms:  3228 / 3265
 
 Client-side accounting totals - compare with your usage API for this key:
   accepted requests:   10
   prompt tokens:       120
-  completion tokens:   261
-  sum of cost headers: 0.000175 USD (10 of 10 had a numeric header)
+  completion tokens:   267
+  sum of cost headers: 0.000178 USD (10 of 10 had a numeric header)
 
 Over-admission check OK: 10 accepted <= limit 10.
 exit=0
 
-## /admin/usage for prism-sk-free-7g8h9i on 2026-12-09
-{"key":"prism-sk-free-7g8h9i","from":"2026-12-09","to":"2026-12-09","requests":10,"prompt_tokens":120,"completion_tokens":261,"cost_usd":"0.0001746","cache_hits":0,"rejections":20}
+## /admin/usage?key_id=<free-tier id> (today), before / after / delta
+before: {"key_id": "01a24fc0-fb64-7285-ab04-e7b6824569f3", "from": "2026-12-09", "to": "2026-12-09", "requests": 10, "prompt_tokens": 120, "completion_tokens": 261, "cost_usd": "0.0001746", "cache_hits": 0, "rejections": 20}
+after:  {"key_id": "01a24fc0-fb64-7285-ab04-e7b6824569f3", "from": "2026-12-09", "to": "2026-12-09", "requests": 20, "prompt_tokens": 240, "completion_tokens": 528, "cost_usd": "0.0003528", "cache_hits": 0, "rejections": 40}
+delta:  {'requests': '10', 'prompt_tokens': '120', 'completion_tokens': '267', 'cost_usd': '0.0001782', 'cache_hits': '0', 'rejections': '20'}
 
-Reconciliation: requests 10=10, prompt 120=120, completion 261=261; cost 0.0001746 = 120*0.15/1e6 + 261*0.60/1e6 (client prints it rounded to 6 dp as 0.000175). Over-admission: 0 (10 accepted <= rpm 10).
+Reconciliation (delta = this burst): requests 10=10, prompt 120=120, completion 267=267, cost 0.0001782 = 120*0.15/1e6 + 267*0.60/1e6 (client shows 0.000178, rounded to 6 dp). Over-admission: 0 (10 accepted <= rpm 10). Rejections delta 20 = 429s.

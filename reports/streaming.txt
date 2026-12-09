@@ -1,0 +1,15 @@
+# streaming (S12) 2026-12-09T07:41:53Z — arrival times of the first 5 SSE chunks (warm run)
+headers after 19 ms; status 200
+  x-prism-provider: alpha
+  x-prism-cache: miss
+  x-prism-fallback: false
+  x-prism-request-id: 01a259c0-6fce-748c-bbf3-d4a7213c4d00
+  cache-control: no-cache
+  x-accel-buffering: no
+  x-prism-cost-usd: None
+chunk 1: t=   18.8 ms  gap=  18.8 ms
+chunk 2: t=   18.8 ms  gap=   0.0 ms
+chunk 3: t=   37.9 ms  gap=  19.1 ms
+chunk 4: t=   58.9 ms  gap=  21.0 ms
+chunk 5: t=   79.0 ms  gap=  20.1 ms
+total chunks incl. [DONE]: 20; last line: data: [DONE]

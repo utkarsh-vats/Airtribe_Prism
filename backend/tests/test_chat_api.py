@@ -74,16 +74,19 @@ def alpha() -> FakeAdapter:
 
 
 @pytest.fixture
+def beta() -> FakeAdapter:
+    return FakeAdapter("beta")
+
+
+@pytest.fixture
 async def client(
-    alpha: FakeAdapter, engine: AsyncEngine, redis: Redis, seeded: None
+    alpha: FakeAdapter, beta: FakeAdapter, engine: AsyncEngine, redis: Redis, seeded: None
 ) -> AsyncIterator[httpx.AsyncClient]:
     prices = load_prices(PRICES)
     cfg = load_config(DATA / "gateway.json", prices)
     app = create_app()
     budget = BudgetTracker(redis, engine)
-    app.state.pipeline = Pipeline(
-        cfg, prices, {"alpha": alpha, "beta": FakeAdapter("beta")}, budget
-    )
+    app.state.pipeline = Pipeline(cfg, prices, {"alpha": alpha, "beta": beta}, budget)
     app.state.auth = Authenticator(engine, redis)
     app.state.limiter = RateLimiter(redis)
     app.state.usage = UsageWriter(engine)  # not started: events just queue
@@ -128,9 +131,10 @@ async def test_empty_messages_400(client: httpx.AsyncClient) -> None:
 
 
 async def test_upstream_failure_502_without_leak(
-    client: httpx.AsyncClient, alpha: FakeAdapter
+    client: httpx.AsyncClient, alpha: FakeAdapter, beta: FakeAdapter
 ) -> None:
     alpha.queue(ProviderError(ErrorKind.DOWN, 503, "boom"))
+    beta.queue(ProviderError(ErrorKind.DOWN, 503, "boom"))
     r = await client.post("/v1/chat/completions", json=BODY)
     assert r.status_code == 502
     assert "boom" not in r.text

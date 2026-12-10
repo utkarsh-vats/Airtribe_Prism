@@ -20,7 +20,7 @@ curl -s http://127.0.0.1:8080/health
 |---|---|
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` | hash from `docker compose exec gateway python -m app.cli hash-password`. Wrap it in **single quotes** in `.env` (argon2 hashes contain `$`, which compose would interpolate). |
 | `JWT_SECRET` | must be a real random value (e.g. `openssl rand -hex 32`); admin login is disabled (503) if empty or `change-me`. |
-| `CONSOLE_ORIGIN` | the Vercel URL; the only CORS origin allowed. |
+| `CONSOLE_ORIGIN` | comma-separated list of exact console origins (e.g. the Vercel URL plus `http://localhost:3100`); the only CORS origins allowed. `*` is never accepted. |
 | `OPENROUTER_API_KEY`, `GEMINI_API_KEY` | optional; the `live` alias falls through to `alpha/alpha-small` without them. |
 
 After editing `.env`, run `docker compose up -d gateway` to recreate the container: `docker compose restart` does **not** reload `.env`. The gateway service uses `env_file`, so `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` and `JWT_SECRET` reach the container without being listed under `environment:`.

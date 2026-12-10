@@ -10,4 +10,4 @@ npm run dev                    # or: npm run build && npm start
 
 - Login posts to `/api/auth/login`, which calls the backend `/admin/auth/login` and stores the JWT in an httpOnly cookie. The browser never sees the token.
 - The UI reads admin data through `/api/admin/*`, a read-only proxy limited to `usage`, `usage/daily`, `keys`, `logs`, `cache/stats`.
-- The backend `CONSOLE_ORIGIN` must equal this app's origin (needed by the Playground, which calls the gateway directly).
+- The backend `CONSOLE_ORIGIN` must include this app's origin (comma-separated list allowed; `npm run dev` serves on http://localhost:3100) (needed by the Playground, which calls the gateway directly).

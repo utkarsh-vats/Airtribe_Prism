@@ -7,7 +7,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from redis.exceptions import RedisError
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 
 from app.api.admin_auth import AdminAuth, require_admin
 from app.db import virtual_keys
@@ -23,8 +24,6 @@ from app.ids import new_id
 from app.metering import queries
 from app.money import format_usd, round_usd
 from app.seed import KEY_PREFIX_LEN
-
-TEAM_LOCK = 7_341_001  # advisory-lock key for key creation
 
 router = APIRouter(prefix="/admin")
 
@@ -153,27 +152,29 @@ async def create_key(body: CreateKeyBody, request: Request) -> dict[str, Any]:
     key_id = new_id()
     team = body.team.strip()
     engine = request.app.state.engine
-    async with engine.begin() as conn:
-        # No UNIQUE(team) column constraint (existing data/tests reuse team names), so serialize
-        # creators with a transaction-scoped advisory lock around check + insert.
-        await conn.execute(select(func.pg_advisory_xact_lock(TEAM_LOCK)))
-        taken = await conn.execute(select(virtual_keys.c.id).where(virtual_keys.c.team == team))
-        if taken.first() is not None:
-            raise ConflictError(f"A key for team '{team}' already exists")
-        await conn.execute(
-            virtual_keys.insert().values(
-                id=key_id,
-                key_hash=hash_key(raw),
-                key_prefix=raw[:KEY_PREFIX_LEN],
-                team=team,
-                monthly_budget_usd=body.monthly_budget_usd,
-                rpm=body.rpm,
-                allowlist=list(dict.fromkeys(body.allowlist)),
-                cache_enabled=body.cache_enabled,
-                cache_threshold=body.cache_threshold,
-                status="active",
+    conflict = ConflictError(f"A key for team '{team}' already exists")
+    try:
+        async with engine.begin() as conn:
+            # Friendly check for the common case; UNIQUE(team) (migration 0003) settles races.
+            taken = await conn.execute(select(virtual_keys.c.id).where(virtual_keys.c.team == team))
+            if taken.first() is not None:
+                raise conflict
+            await conn.execute(
+                virtual_keys.insert().values(
+                    id=key_id,
+                    key_hash=hash_key(raw),
+                    key_prefix=raw[:KEY_PREFIX_LEN],
+                    team=team,
+                    monthly_budget_usd=body.monthly_budget_usd,
+                    rpm=body.rpm,
+                    allowlist=list(dict.fromkeys(body.allowlist)),
+                    cache_enabled=body.cache_enabled,
+                    cache_threshold=body.cache_threshold,
+                    status="active",
+                )
             )
-        )
+    except IntegrityError:
+        raise conflict from None
     return {"id": str(key_id), "team": team, "key_prefix": raw[:KEY_PREFIX_LEN], "key": raw}
 
 

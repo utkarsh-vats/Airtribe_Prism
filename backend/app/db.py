@@ -28,7 +28,7 @@ virtual_keys = Table(
     Column("id", UUID(as_uuid=True), primary_key=True),
     Column("key_hash", CHAR(64), nullable=False, unique=True),
     Column("key_prefix", Text, nullable=False),
-    Column("team", Text, nullable=False),
+    Column("team", Text, nullable=False, unique=True),
     Column("monthly_budget_usd", USD, nullable=False),
     Column("rpm", Integer, nullable=False),
     Column("tpm", Integer),

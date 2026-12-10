@@ -18,9 +18,14 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     alpha_api_key: SecretStr = SecretStr("mock-key-alpha")
     beta_api_key: SecretStr = SecretStr("mock-key-beta")
-    console_origin: str = "http://localhost:3000"
+    # Comma-separated list of exact origins allowed by CORS (never "*").
+    console_origin: str = "http://localhost:3100"
     # Optional override of data/gateway.json (e.g. localhost mock URLs when running outside compose).
     gateway_config: Path | None = None
+
+
+def parse_origins(raw: str) -> list[str]:
+    return [o for o in (p.strip() for p in raw.split(",")) if o and o != "*"]
 
 
 @lru_cache

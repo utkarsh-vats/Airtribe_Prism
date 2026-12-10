@@ -29,7 +29,7 @@ from app.providers.registry import build_providers
 from app.router.classify import Classifier, build_classifier
 from app.router.knn import Knn
 from app.seed import DATA_DIR
-from app.settings import get_settings
+from app.settings import get_settings, parse_origins
 
 
 async def _build_router(embedder: Embedder) -> Classifier:
@@ -105,7 +105,7 @@ def create_app() -> FastAPI:
     # Added last = outermost: even 413s and preflights carry the CORS headers.
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[get_settings().console_origin],
+        allow_origins=parse_origins(get_settings().console_origin),
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["authorization", "content-type"],
         expose_headers=EXPOSED_HEADERS,

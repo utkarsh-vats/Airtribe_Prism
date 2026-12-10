@@ -21,7 +21,7 @@ from app.providers.base import ErrorKind, ProviderError
 from app.providers.fake import FakeAdapter
 from app.router.classify import Classifier
 from app.router.knn import Knn
-from app.settings import get_settings
+from app.settings import get_settings, parse_origins
 from tests.test_config import DATA, PRICES
 
 BODY = {"model": "fast", "messages": [{"role": "user", "content": "hi"}]}
@@ -36,7 +36,7 @@ def _row(raw: str, allowlist: list[str], status: str = "active") -> dict:
         "id": new_id(),
         "key_hash": hash_key(raw),
         "key_prefix": raw[:12],
-        "team": "t",
+        "team": raw,
         "monthly_budget_usd": Decimal(5),
         "rpm": 60,
         "allowlist": allowlist,
@@ -299,7 +299,7 @@ async def test_body_over_limit_is_413(client: httpx.AsyncClient, alpha: FakeAdap
 
 
 async def test_cors_preflight_and_exposed_headers(client: httpx.AsyncClient) -> None:
-    origin = get_settings().console_origin
+    origin = parse_origins(get_settings().console_origin)[0]
     pre = await client.options(
         "/v1/chat/completions",
         headers={
@@ -355,3 +355,27 @@ async def test_models_lists_named_aliases_for_an_allowed_key(
         await conn.execute(virtual_keys.insert(), [_row(raw, named)])
     r = await client.get("/v1/models", headers={"Authorization": f"Bearer {raw}"})
     assert [m["id"] for m in r.json()["data"]] == named
+
+
+async def test_cors_accepts_a_list_of_origins(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.main import create_app
+
+
+    assert parse_origins(" https://a.example , ,https://b.example,*") == [
+        "https://a.example",
+        "https://b.example",
+    ]
+    monkeypatch.setenv("CONSOLE_ORIGIN", "https://a.example, https://b.example")
+    get_settings.cache_clear()
+    try:
+        app = create_app()
+    finally:
+        get_settings.cache_clear()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        for origin, ok in [("https://a.example", True), ("https://b.example", True), ("https://c.example", False)]:
+            pre = await c.options(
+                "/v1/chat/completions",
+                headers={"Origin": origin, "Access-Control-Request-Method": "POST"},
+            )
+            assert (pre.headers.get("access-control-allow-origin") == origin) is ok, origin
+            assert ok or pre.status_code == 400

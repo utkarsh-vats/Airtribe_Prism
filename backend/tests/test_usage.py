@@ -32,7 +32,7 @@ def _row(raw: str, allowlist: list[str], rpm: int = 60, budget: str = "5") -> di
         "id": new_id(),
         "key_hash": hash_key(raw),
         "key_prefix": raw[:12],
-        "team": "t",
+        "team": raw,
         "monthly_budget_usd": Decimal(budget),
         "rpm": rpm,
         "allowlist": allowlist,

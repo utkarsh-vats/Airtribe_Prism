@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
-const LINKS = [{ href: "/", label: "Overview" }];
+const LINKS = [
+  { href: "/", label: "Overview" },
+  { href: "/logs", label: "Logs" },
+  { href: "/playground", label: "Playground" },
+];
 
 export default function Sidebar() {
   const pathname = usePathname();

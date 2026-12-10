@@ -25,3 +25,26 @@ export type KeyInfo = {
   allowlist: string[];
   cache_enabled: boolean;
 };
+
+export type LogRow = {
+  id: string;
+  key_id: string | null;
+  key_fingerprint: string | null;
+  requested_model: string | null;
+  resolved_provider: string | null;
+  resolved_model: string | null;
+  status: string;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  cost_usd: string;
+  provider_cost_usd: string;
+  cache: string | null;
+  fallback: boolean;
+  retries: number;
+  route_reason: string | null;
+  stream: boolean;
+  latency_ms: number | null;
+  upstream_ms: number | null;
+  error_type: string | null;
+  created_at: string;
+};

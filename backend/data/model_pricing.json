@@ -4,7 +4,7 @@
   "alpha-large": { "input_per_1m": 3.00, "output_per_1m": 15.00 },
   "beta-small":  { "input_per_1m": 0.10, "output_per_1m": 0.40 },
   "beta-large":  { "input_per_1m": 2.50, "output_per_1m": 10.00 },
-  "gemini-3.5-flash-lite": { "input_per_1m": 0.30, "output_per_1m": 2.50, "_source": "OpenRouter model pages, checked 2026-12-09" },
+  "gemini-3.5-flash-lite": { "input_per_1m": 0.30, "output_per_1m": 2.50, "_source": "Google list price (OpenRouter model page shows the same), checked 2026-12-09" },
   "openai/gpt-6-luna": { "input_per_1m": 0.10, "output_per_1m": 0.50, "_source": "OpenRouter model pages, checked 2026-12-09" },
   "qwen/qwen3.5-flash-02-23": { "input_per_1m": 0.065, "output_per_1m": 0.26, "_source": "OpenRouter model pages, checked 2026-12-09" },
   "deepseek/deepseek-v4.1-flash": { "input_per_1m": 0.05, "output_per_1m": 0.48, "_source": "OpenRouter model pages, checked 2026-12-09" },

@@ -21,6 +21,7 @@ const monthStart = () => {
   return iso(new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), 1)));
 };
 const daysAgo30 = () => iso(new Date(Date.now() - 29 * 86_400_000));
+const windowDay = (i: number) => iso(new Date(Date.now() - (29 - i) * 86_400_000));
 
 function Card({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -83,7 +84,13 @@ export default function Overview() {
   }, [expired, router]);
   const u = totals.data;
   const hitRate = u && u.requests > 0 ? (u.cache_hits / u.requests) * 100 : 0;
-  const chart = (daily.data?.data ?? []).map((d) => ({ day: d.day.slice(5), spend: Number(d.billed_usd) }));
+  const spendByDay = new Map<string, number>();
+  for (const d of daily.data?.data ?? []) spendByDay.set(d.day, (spendByDay.get(d.day) ?? 0) + Number(d.billed_usd));
+  // Zero-fill: every day in the window, 0 when there was no traffic.
+  const chart = Array.from({ length: 30 }, (_, i) => {
+    const day = windowDay(i);
+    return { day: day.slice(5), spend: spendByDay.get(day) ?? 0 };
+  });
 
   return (
     <div className="space-y-8">
@@ -117,8 +124,8 @@ export default function Overview() {
       <section aria-label="Spend by day">
         <h2 className="mb-3 text-lg font-medium">Spend by day (last 30 days)</h2>
         <div role="img" aria-label="Bar chart of billed spend per day over the last 30 days" className="h-64 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
-          {chart.length === 0 ? (
-            <p className="p-4 text-sm text-zinc-500">{daily.isLoading ? "Loading..." : "No traffic in this window."}</p>
+          {daily.isLoading ? (
+            <p className="p-4 text-sm text-zinc-500">Loading...</p>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chart}>

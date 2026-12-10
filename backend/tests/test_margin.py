@@ -21,9 +21,13 @@ from tests.test_config import DATA, PRICES, _write
         (1, 1, "10", "0.00000075", "0.000000825"),
     ],
 )
-def test_billed_provider_margin(prompt: int, completion: int, pct: str, provider: str, billed: str) -> None:
+def test_billed_provider_margin(
+    prompt: int, completion: int, pct: str, provider: str, billed: str
+) -> None:
     p = load_prices(PRICES)["alpha-small"]
-    got_provider, got_billed = billed_usd(prompt, completion, p.input_per_1m, p.output_per_1m, D(pct))
+    got_provider, got_billed = billed_usd(
+        prompt, completion, p.input_per_1m, p.output_per_1m, D(pct)
+    )
     assert (got_provider, got_billed) == (D(provider), D(billed))
     assert got_billed - got_provider >= 0
 
@@ -59,10 +63,15 @@ def test_pipeline_bills_with_provider_override() -> None:
     prices = load_prices(PRICES)
     base = load_config(DATA / "gateway.json", prices)
     cfg = base.model_copy(
-        update={"pricing": PricingConfig(default_markup_pct=D(10), provider_markup_pct={"beta": D(50)})}
+        update={
+            "pricing": PricingConfig(default_markup_pct=D(10), provider_markup_pct={"beta": D(50)})
+        }
     )
     pipe = Pipeline(cfg, prices, {}, None)  # type: ignore[arg-type]
-    for provider, model, expect_billed in [("alpha", "alpha-small", "0.000495"), ("beta", "beta-small", "0.000450")]:
+    for provider, model, expect_billed in [
+        ("alpha", "alpha-small", "0.000495"),
+        ("beta", "beta-small", "0.000450"),
+    ]:
         trace = RequestTrace(requested_model="fast")
         trace.provider = provider
         billed = pipe._cost(model, Usage(1000, 500), trace)

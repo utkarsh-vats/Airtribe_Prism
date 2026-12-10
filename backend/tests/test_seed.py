@@ -69,7 +69,11 @@ async def test_set_allowlist_changes_only_that_team(engine: AsyncEngine) -> None
     async def allow(team: str) -> list[str]:
         async with engine.connect() as conn:
             return list(
-                (await conn.execute(select(virtual_keys.c.allowlist).where(virtual_keys.c.team == team))).scalar_one()
+                (
+                    await conn.execute(
+                        select(virtual_keys.c.allowlist).where(virtual_keys.c.team == team)
+                    )
+                ).scalar_one()
             )
 
     before = await allow("search")
@@ -96,8 +100,16 @@ async def test_reset_demo_clears_only_the_demo_key_this_month(engine: AsyncEngin
     async with engine.begin() as conn:
         ids = dict((await conn.execute(select(virtual_keys.c.team, virtual_keys.c.id))).all())
         await conn.execute(text("TRUNCATE usage_daily"))
-        for team, day in [("budget-demo", date(2026, 12, 3)), ("budget-demo", date(2026, 11, 30)), ("search", date(2026, 12, 3))]:
-            await conn.execute(usage_daily.insert().values(key_id=ids[team], day=day, model="-", cost_usd=Decimal(1)))
+        for team, day in [
+            ("budget-demo", date(2026, 12, 3)),
+            ("budget-demo", date(2026, 11, 30)),
+            ("search", date(2026, 12, 3)),
+        ]:
+            await conn.execute(
+                usage_daily.insert().values(
+                    key_id=ids[team], day=day, model="-", cost_usd=Decimal(1)
+                )
+            )
     redis = Redis.from_url(get_settings().redis_url.rsplit("/", 1)[0] + "/15")
     await redis.flushdb()
     try:

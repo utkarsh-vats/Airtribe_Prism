@@ -203,7 +203,11 @@ async def test_logs_cursor_pagination_and_filters(client: httpx.AsyncClient) -> 
     assert pages == 3 and len(seen) == 7 == len(set(seen))
     assert seen == sorted(seen, reverse=True)  # newest first
     first = (await client.get("/admin/logs", params={"limit": 1}, headers=h)).json()["data"][0]
-    assert first["cost_usd"] == "0.00045" and first["provider_cost_usd"] == "0.0004" and first["key_id"] == str(KEY_ID)
+    assert (
+        first["cost_usd"] == "0.00045"
+        and first["provider_cost_usd"] == "0.0004"
+        and first["key_id"] == str(KEY_ID)
+    )
     only_ok = (
         await client.get("/admin/logs", params={"status": "ok", "key_id": str(KEY_ID)}, headers=h)
     ).json()

@@ -1,9 +1,10 @@
 "use client";
 
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import CreateKeyDialog from "@/components/CreateKeyDialog";
 import { pct, usd } from "@/lib/format";
 import type { DailyRow, KeyInfo, Usage } from "@/lib/types";
 
@@ -63,6 +64,19 @@ function Gauge({ k }: { k: KeyInfo }) {
 }
 
 export default function Overview() {
+  const qc = useQueryClient();
+  const [creating, setCreating] = useState(false);
+  const [toggleError, setToggleError] = useState("");
+  async function toggle(k: KeyInfo) {
+    setToggleError("");
+    const res = await fetch(`/api/admin/keys/${k.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: k.status === "active" ? "disabled" : "active" }),
+    }).catch(() => null);
+    if (!res?.ok) setToggleError(`Could not update ${k.team}`);
+    qc.invalidateQueries({ queryKey: ["keys"] });
+  }
   const totals = useQuery({ queryKey: ["usage", monthStart()], queryFn: () => getJson<Usage>(`usage?from=${monthStart()}`) });
   const daily = useQuery({
     queryKey: ["daily"],
@@ -141,12 +155,25 @@ export default function Overview() {
       </section>
 
       <section aria-label="Usage by key">
-        <h2 className="mb-3 text-lg font-medium">Usage by key (this month)</h2>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-lg font-medium">Usage by key (this month)</h2>
+          <button
+            onClick={() => setCreating(true)}
+            className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            Create key
+          </button>
+        </div>
+        {toggleError && (
+          <p role="alert" className="mb-2 text-sm text-red-600">
+            {toggleError}
+          </p>
+        )}
         <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
           <table className="w-full text-sm">
             <thead className="text-left text-zinc-500">
               <tr>
-                {["Team", "Status", "Requests", "Tokens in / out", "Spend", "Cache hits", "Rejections"].map((h, i) => (
+                {["Team", "Status", "Requests", "Tokens in / out", "Spend", "Cache hits", "Rejections", ""].map((h, i) => (
                   <th key={h} scope="col" className={`px-3 py-2 font-medium ${i >= 2 ? "text-right" : ""}`}>
                     {h}
                   </th>
@@ -167,6 +194,15 @@ export default function Overview() {
                     <td className="px-3 py-2 text-right tabular-nums">{row ? usd(row.billed_usd) : "-"}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{row ? row.cache_hits : "-"}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{row ? row.rejections : "-"}</td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        onClick={() => toggle(k)}
+                        aria-label={`${k.status === "active" ? "Disable" : "Enable"} key for ${k.team}`}
+                        className="rounded-md border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+                      >
+                        {k.status === "active" ? "Disable" : "Enable"}
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
@@ -174,6 +210,7 @@ export default function Overview() {
           </table>
         </div>
       </section>
+      {creating && <CreateKeyDialog onClose={() => setCreating(false)} />}
     </div>
   );
 }

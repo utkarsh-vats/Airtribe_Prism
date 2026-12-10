@@ -7,7 +7,9 @@ from app.providers.base import ChatRequest
 
 _ID_TOKEN = re.compile(r"\b\w*\d\w*\b")
 _QUOTED = re.compile(r"\"([^\"]*)\"|'([^']*)'")
-_TIME_WORDS = re.compile(r"\b(current|currently|now|today|latest|status|right now)\b", re.IGNORECASE)
+_TIME_WORDS = re.compile(
+    r"\b(current|currently|now|today|latest|status|right now)\b", re.IGNORECASE
+)
 MAX_CACHEABLE_TEMPERATURE = 0.3
 
 
@@ -56,7 +58,9 @@ def is_cacheable(req: ChatRequest, cache_enabled: bool) -> bool:
         return False
     if req.extra.get("n") not in (None, 1):
         return False
-    if any(_has_non_text(m.get("content")) for m in req.messages):  # the text alone doesn't identify it
+    if any(
+        _has_non_text(m.get("content")) for m in req.messages
+    ):  # the text alone doesn't identify it
         return False
     text = last_user_text(req.messages)
     return bool(text) and not _TIME_WORDS.search(text)

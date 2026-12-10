@@ -1,16 +1,30 @@
+import secrets
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
+from redis.exceptions import RedisError
+from sqlalchemy import func, select, update
 
 from app.api.admin_auth import AdminAuth, require_admin
-from app.errors import InvalidRequestError
+from app.db import virtual_keys
+from app.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
+from app.gateway.auth import Authenticator, hash_key
 from app.gateway.budget import BudgetTracker
+from app.ids import new_id
 from app.metering import queries
 from app.money import format_usd, round_usd
+from app.seed import KEY_PREFIX_LEN
+
+TEAM_LOCK = 7_341_001  # advisory-lock key for key creation
 
 router = APIRouter(prefix="/admin")
 
@@ -102,6 +116,89 @@ async def keys(request: Request) -> dict[str, Any]:
             }
         )
     return {"data": out}
+
+
+class CreateKeyBody(BaseModel):
+    team: str = Field(min_length=1, max_length=100)
+    allowlist: list[str] = Field(min_length=1)
+    rpm: int = Field(gt=0, le=1_000_000)
+    monthly_budget_usd: Decimal = Field(gt=0, max_digits=20, decimal_places=9)
+    cache_enabled: bool
+    cache_threshold: Decimal | None = Field(default=None, ge=0, le=1, decimal_places=3)
+
+    @field_validator("monthly_budget_usd", mode="before")
+    @classmethod
+    def _money_is_string(cls, v: Any) -> Any:
+        if isinstance(v, float):
+            raise ValueError("monthly_budget_usd must be a decimal string")  # noqa: TRY004
+        return v
+
+
+class PatchKeyBody(BaseModel):
+    status: Literal["active", "disabled"]
+
+
+@guarded.get("/aliases")
+async def aliases(request: Request) -> dict[str, Any]:
+    return {"data": list(request.app.state.pipeline.cfg.model_aliases)}
+
+
+@guarded.post("/keys", status_code=201)
+async def create_key(body: CreateKeyBody, request: Request) -> dict[str, Any]:
+    aliases = request.app.state.pipeline.cfg.model_aliases
+    unknown = sorted(set(body.allowlist) - set(aliases))
+    if unknown:
+        raise InvalidRequestError(f"Unknown model aliases: {unknown}")
+    raw = "prism-sk-" + secrets.token_urlsafe(24)
+    key_id = new_id()
+    team = body.team.strip()
+    engine = request.app.state.engine
+    async with engine.begin() as conn:
+        # No UNIQUE(team) column constraint (existing data/tests reuse team names), so serialize
+        # creators with a transaction-scoped advisory lock around check + insert.
+        await conn.execute(select(func.pg_advisory_xact_lock(TEAM_LOCK)))
+        taken = await conn.execute(select(virtual_keys.c.id).where(virtual_keys.c.team == team))
+        if taken.first() is not None:
+            raise ConflictError(f"A key for team '{team}' already exists")
+        await conn.execute(
+            virtual_keys.insert().values(
+                id=key_id,
+                key_hash=hash_key(raw),
+                key_prefix=raw[:KEY_PREFIX_LEN],
+                team=team,
+                monthly_budget_usd=body.monthly_budget_usd,
+                rpm=body.rpm,
+                allowlist=list(dict.fromkeys(body.allowlist)),
+                cache_enabled=body.cache_enabled,
+                cache_threshold=body.cache_threshold,
+                status="active",
+            )
+        )
+    return {"id": str(key_id), "team": team, "key_prefix": raw[:KEY_PREFIX_LEN], "key": raw}
+
+
+@guarded.patch("/keys/{key_id}")
+async def patch_key(key_id: UUID, body: PatchKeyBody, request: Request) -> dict[str, Any]:
+    engine = request.app.state.engine
+    async with engine.begin() as conn:
+        row = (
+            await conn.execute(
+                update(virtual_keys)
+                .where(virtual_keys.c.id == key_id)
+                .values(status=body.status)
+                .returning(virtual_keys.c.key_hash)
+            )
+        ).first()
+    if row is None:
+        raise NotFoundError("Key not found")
+    auth: Authenticator = request.app.state.auth
+    try:
+        await auth.refresh(row.key_hash)
+    except RedisError:
+        raise ServiceUnavailableError(
+            "Status saved but the auth cache could not be cleared; it applies within 30 s"
+        ) from None
+    return {"id": str(key_id), "status": body.status}
 
 
 @guarded.get("/cache/stats")

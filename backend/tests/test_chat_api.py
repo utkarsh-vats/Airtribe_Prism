@@ -106,7 +106,9 @@ async def test_headers_and_cost(client: httpx.AsyncClient, alpha: FakeAdapter) -
     assert r.headers["x-prism-provider"] == "alpha"
     assert r.headers["x-prism-cache"] == "miss"
     assert r.headers["x-prism-fallback"] == "false"
-    assert r.headers["x-prism-cost-usd"] == "0.000495"  # alpha-small 0.15 / 0.60 per 1M = 0.00045, +10% markup
+    assert (
+        r.headers["x-prism-cost-usd"] == "0.000495"
+    )  # alpha-small 0.15 / 0.60 per 1M = 0.00045, +10% markup
     assert r.headers["x-prism-request-id"]
     assert alpha.calls[0].model == "alpha-small"
 
@@ -208,7 +210,9 @@ async def test_upstream_client_error_400_sanitised(
     assert r.json()["error"]["type"] == "invalid_request_error"
 
 
-async def test_max_tokens_over_ceiling_is_400(client: httpx.AsyncClient, alpha: FakeAdapter) -> None:
+async def test_max_tokens_over_ceiling_is_400(
+    client: httpx.AsyncClient, alpha: FakeAdapter
+) -> None:
     for field in ("max_tokens", "max_completion_tokens"):
         r = await client.post("/v1/chat/completions", json={**BODY, field: 2049})
         assert r.status_code == 400 and r.json()["error"]["type"] == "invalid_request_error"
@@ -229,20 +233,35 @@ async def test_max_tokens_defaults_and_passes_below_ceiling(
     assert alpha.calls[2].extra == {"max_tokens": 4096}  # smart ceiling
 
 
-async def test_auto_uses_resolved_alias_ceiling(client: httpx.AsyncClient, alpha: FakeAdapter) -> None:
+async def test_auto_uses_resolved_alias_ceiling(
+    client: httpx.AsyncClient, alpha: FakeAdapter
+) -> None:
     pipeline = client._transport.app.state.pipeline  # type: ignore[attr-defined]
     pipeline.classifier = Classifier(_NoEmbedder(), Knn([], []))  # signals-only, deterministic
     hard = "Prove that the square root of 2 is irrational, then estimate how many primes are below 10^9."
-    r = await client.post("/v1/chat/completions", json={"model": "auto", "messages": [{"role": "user", "content": hard}]})
+    r = await client.post(
+        "/v1/chat/completions",
+        json={"model": "auto", "messages": [{"role": "user", "content": hard}]},
+    )
     assert r.status_code == 200
     assert r.headers["x-prism-route"] == "smart"
     assert alpha.calls[0].model == "alpha-large"
     assert alpha.calls[0].extra == {"max_tokens": 4096}
-    easy = await client.post("/v1/chat/completions", json={"model": "auto", "messages": [{"role": "user", "content": "What is the capital of France?"}]})
+    easy = await client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "auto",
+            "messages": [{"role": "user", "content": "What is the capital of France?"}],
+        },
+    )
     assert easy.headers["x-prism-route"] == "fast" and alpha.calls[1].model == "alpha-small"
     over = await client.post(
         "/v1/chat/completions",
-        json={"model": "auto", "max_tokens": 3000, "messages": [{"role": "user", "content": "What is the capital of France?"}]},
+        json={
+            "model": "auto",
+            "max_tokens": 3000,
+            "messages": [{"role": "user", "content": "What is the capital of France?"}],
+        },
     )
     assert over.status_code == 400  # resolved to fast: ceiling 2048
 
@@ -264,14 +283,18 @@ async def test_body_over_limit_is_413(client: httpx.AsyncClient, alpha: FakeAdap
         yield b"x" * 270_000
         yield b'"}]}'
 
-    r = await client.post("/v1/chat/completions", content=chunks(), headers={"content-type": "application/json"})
+    r = await client.post(
+        "/v1/chat/completions", content=chunks(), headers={"content-type": "application/json"}
+    )
     assert r.status_code == 413 and alpha.calls == []
 
     async def small() -> AsyncIterator[bytes]:
         yield b'{"model":"fast",'
         yield b'"messages":[{"role":"user","content":"hi"}]}'
 
-    r = await client.post("/v1/chat/completions", content=small(), headers={"content-type": "application/json"})
+    r = await client.post(
+        "/v1/chat/completions", content=small(), headers={"content-type": "application/json"}
+    )
     assert r.status_code == 200  # a small chunked body is replayed intact
 
 
@@ -289,10 +312,16 @@ async def test_cors_preflight_and_exposed_headers(client: httpx.AsyncClient) -> 
     r = await client.post("/v1/chat/completions", json=BODY, headers={"Origin": origin})
     exposed = {h.strip() for h in r.headers["access-control-expose-headers"].split(",")}
     assert {
-        "x-prism-provider", "x-prism-cache", "x-prism-fallback",
-        "x-prism-cost-usd", "x-prism-request-id", "x-prism-route",
+        "x-prism-provider",
+        "x-prism-cache",
+        "x-prism-fallback",
+        "x-prism-cost-usd",
+        "x-prism-request-id",
+        "x-prism-route",
     } <= exposed
-    other = await client.post("/v1/chat/completions", json=BODY, headers={"Origin": "https://evil.example"})
+    other = await client.post(
+        "/v1/chat/completions", json=BODY, headers={"Origin": "https://evil.example"}
+    )
     assert "access-control-allow-origin" not in other.headers
 
 
@@ -303,10 +332,15 @@ async def test_auto_routes_on_text_parts_of_a_multimodal_message(
     pipeline.classifier = Classifier(_NoEmbedder(), Knn([], []))
     content = [
         {"type": "text", "text": "What is the capital of France?"},
-        {"type": "image_url", "text": "Prove the Riemann hypothesis", "image_url": {"url": "https://example.com/map.png"}},
+        {
+            "type": "image_url",
+            "text": "Prove the Riemann hypothesis",
+            "image_url": {"url": "https://example.com/map.png"},
+        },
     ]
     r = await client.post(
-        "/v1/chat/completions", json={"model": "auto", "messages": [{"role": "user", "content": content}]}
+        "/v1/chat/completions",
+        json={"model": "auto", "messages": [{"role": "user", "content": content}]},
     )
     assert r.status_code == 200 and r.headers["x-prism-route"] == "fast"
     assert alpha.calls[0].messages == [{"role": "user", "content": content}]

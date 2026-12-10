@@ -51,9 +51,13 @@ def test_content_parts_use_text_only() -> None:
     from app.cache.guard import is_cacheable, last_user_text
     from app.providers.base import ChatRequest
 
-    parts = [{"type": "text", "text": "What is in order #123?"},
-             {"type": "image_url", "image_url": {"url": "https://x/y.png"}}]
+    parts = [
+        {"type": "text", "text": "What is in order #123?"},
+        {"type": "image_url", "image_url": {"url": "https://x/y.png"}},
+    ]
     msgs = [{"role": "user", "content": parts}]
     assert last_user_text(msgs) == "What is in order #123?"
     assert not is_cacheable(ChatRequest("fast", msgs, {}), True)
-    assert is_cacheable(ChatRequest("fast", [{"role": "user", "content": "What is in order #123?"}], {}), True)
+    assert is_cacheable(
+        ChatRequest("fast", [{"role": "user", "content": "What is in order #123?"}], {}), True
+    )

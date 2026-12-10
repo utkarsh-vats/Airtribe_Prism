@@ -43,6 +43,12 @@ class NotFoundError(PrismError):
     error_type = "not_found_error"
 
 
+class ConflictError(PrismError):
+    status_code = 409
+    error_type = "invalid_request_error"
+    code = "conflict"
+
+
 class BudgetExceededError(PrismError):
     status_code = 402
     error_type = "insufficient_quota"

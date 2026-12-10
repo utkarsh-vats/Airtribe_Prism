@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePlaygroundKey } from "@/components/PlaygroundKey";
 
 const GATEWAY = (process.env.NEXT_PUBLIC_GATEWAY_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
 
@@ -8,7 +9,9 @@ type Result = { status: number; headers: [string, string][]; ms: number | null }
 
 // The virtual key lives only in React state: never localStorage, cookies or the URL.
 export default function Playground() {
-  const [apiKey, setApiKey] = useState("");
+  const handoff = usePlaygroundKey();
+  // Mounts fresh after "Use in Playground", so the handed-over key seeds the state.
+  const [apiKey, setApiKey] = useState(() => handoff.key ?? "");
   const [aliases, setAliases] = useState<string[]>([]);
   const [alias, setAlias] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -20,10 +23,10 @@ export default function Playground() {
   const [elapsed, setElapsed] = useState(0);
   const abort = useRef<AbortController | null>(null);
 
-  async function loadModels() {
+  async function loadModels(k: string = apiKey) {
     setError("");
     try {
-      const res = await fetch(`${GATEWAY}/v1/models`, { headers: { Authorization: `Bearer ${apiKey}` } });
+      const res = await fetch(`${GATEWAY}/v1/models`, { headers: { Authorization: `Bearer ${k}` } });
       if (!res.ok) throw new Error(`Gateway returned ${res.status}`);
       const body = (await res.json()) as { data: { id: string }[] };
       const ids = body.data.map((m) => m.id);
@@ -34,6 +37,16 @@ export default function Playground() {
       setError(e instanceof Error ? e.message : "Could not load models");
     }
   }
+
+  // A key handed over from "Create key": take it once from memory, then clear the handoff.
+  useEffect(() => {
+    if (!handoff.key) return;
+    const k = handoff.key;
+    handoff.setKey(null);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot fetch of the handed-over key
+    void loadModels(k);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handoff.key]);
 
   // Abort an in-flight request when leaving the page.
   useEffect(() => () => abort.current?.abort(), []);
@@ -129,7 +142,7 @@ export default function Playground() {
           />
         </label>
         <button
-          onClick={loadModels}
+          onClick={() => loadModels()}
           disabled={!apiKey}
           className="self-end rounded-md border border-zinc-300 px-4 py-2 text-sm hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
         >

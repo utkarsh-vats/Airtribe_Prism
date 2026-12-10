@@ -22,7 +22,17 @@ def _write(tmp_path: Path, mutate: Callable[[dict[str, Any]], object]) -> Path:
 
 def test_shipped_config_is_valid() -> None:
     cfg = load_config(DATA / "gateway.json", load_prices(PRICES))
-    assert set(cfg.model_aliases) == {"fast", "smart", "live", "auto", "hermes", "daedalus", "thoth", "athena", "argus"}
+    assert set(cfg.model_aliases) == {
+        "fast",
+        "smart",
+        "live",
+        "auto",
+        "hermes",
+        "daedalus",
+        "thoth",
+        "athena",
+        "argus",
+    }
 
 
 def test_prices_are_decimal() -> None:
@@ -66,6 +76,8 @@ def test_target_splits_on_first_slash_only(tmp_path: Path) -> None:
 
     prices = load_prices(PRICES)
     prices["google/x"] = prices["alpha-small"]
-    path = _write(tmp_path, lambda c: c["model_aliases"]["fast"].update(primary="openrouter/google/x"))
+    path = _write(
+        tmp_path, lambda c: c["model_aliases"]["fast"].update(primary="openrouter/google/x")
+    )
     cfg = load_config(path, prices)
     assert cfg.model_aliases["fast"].primary == "openrouter/google/x"

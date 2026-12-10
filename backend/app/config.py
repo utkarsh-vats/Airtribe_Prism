@@ -98,7 +98,10 @@ def validate_config(cfg: GatewayConfig, prices: dict[str, Price]) -> None:
     if len(set(names)) != len(names):
         raise ConfigError("duplicate provider name")
     providers = set(names)
-    markups = [("default", cfg.pricing.default_markup_pct), *cfg.pricing.provider_markup_pct.items()]
+    markups = [
+        ("default", cfg.pricing.default_markup_pct),
+        *cfg.pricing.provider_markup_pct.items(),
+    ]
     for where, pct in markups:
         if not pct.is_finite() or pct < 0:
             raise ConfigError(f"pricing: markup for {where!r} must be a non-negative number")

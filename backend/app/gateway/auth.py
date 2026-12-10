@@ -94,6 +94,22 @@ class Authenticator:
             raise AuthenticationError("Invalid API key")
         return key
 
+    async def refresh(self, key_hash: str) -> None:
+        """Overwrite the cached row with the DB state after a status change.
+
+        Writing (not deleting) closes the race with an in-flight lookup that read the old row:
+        lookups only fill the cache with SET NX, so this overwrite always wins.
+        """
+        key = await self._load(key_hash)
+        try:
+            if key is None:
+                await self._redis.delete(f"vk:{key_hash}")
+            else:
+                await self._redis.set(f"vk:{key_hash}", key.to_json(), ex=CACHE_TTL_S)
+        except RedisError:
+            log.warning("auth_cache_refresh_failed")
+            raise
+
     async def _lookup(self, key_hash: str) -> VirtualKey | None:
         cache_key = f"vk:{key_hash}"
         try:
@@ -103,6 +119,16 @@ class Authenticator:
             log.warning("auth_cache_unavailable")
         if cached:
             return VirtualKey.from_json(cached)
+        key = await self._load(key_hash)
+        if key is None:
+            return None
+        try:
+            await self._redis.set(cache_key, key.to_json(), ex=CACHE_TTL_S, nx=True)
+        except RedisError:
+            pass
+        return key
+
+    async def _load(self, key_hash: str) -> VirtualKey | None:
         async with self._engine.connect() as conn:
             row = (
                 (
@@ -115,7 +141,7 @@ class Authenticator:
             )
         if row is None:
             return None
-        key = VirtualKey(
+        return VirtualKey(
             id=row["id"],
             team=row["team"],
             monthly_budget_usd=row["monthly_budget_usd"],
@@ -126,11 +152,6 @@ class Authenticator:
             cache_threshold=row["cache_threshold"],
             status=row["status"],
         )
-        try:
-            await self._redis.set(cache_key, key.to_json(), ex=CACHE_TTL_S)
-        except RedisError:
-            pass
-        return key
 
 
 def check_allowlist(key: VirtualKey, alias: str) -> None:

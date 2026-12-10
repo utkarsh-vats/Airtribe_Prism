@@ -106,7 +106,11 @@ class Pipeline:
         ceiling = self.cfg.limits.max_tokens_ceiling.get(alias)
         if ceiling is None:
             return req
-        asked = [req.extra[k] for k in ("max_tokens", "max_completion_tokens") if req.extra.get(k) is not None]
+        asked = [
+            req.extra[k]
+            for k in ("max_tokens", "max_completion_tokens")
+            if req.extra.get(k) is not None
+        ]
         if any(not isinstance(v, int) or isinstance(v, bool) or v < 1 for v in asked):
             raise InvalidRequestError("max_tokens must be a positive integer")
         if any(v > ceiling for v in asked):
@@ -147,8 +151,15 @@ class Pipeline:
             if not message.get("content"):
                 return
             await self.cache.store(
-                key.id, alias, slot.sys_hash, slot.guard, slot.embedding, slot.prompt,
-                message, str(body.get("model", alias)), served_by,
+                key.id,
+                alias,
+                slot.sys_hash,
+                slot.guard,
+                slot.embedding,
+                slot.prompt,
+                message,
+                str(body.get("model", alias)),
+                served_by,
             )
         except Exception:
             log.exception("cache_store_failed")
@@ -215,7 +226,13 @@ class Pipeline:
         if hit is not None:  # a hit costs $0 and skips the budget check
             self._mark_hit(hit, trace)
             return PipelineResult(
-                self._hit_body(hit, trace), hit.served_by, Decimal(0), False, trace.request_id, "hit", route
+                self._hit_body(hit, trace),
+                hit.served_by,
+                Decimal(0),
+                False,
+                trace.request_id,
+                "hit",
+                route,
             )
         await self.budget.check(key.id, key.monthly_budget_usd)
         trace.cache = "miss"

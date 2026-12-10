@@ -55,9 +55,7 @@ class CacheService:
             if row is None or row["score"] < threshold:
                 return None
             await conn.execute(
-                update(cache_entries)
-                .where(c.id == row["id"])
-                .values(hit_count=c.hit_count + 1)
+                update(cache_entries).where(c.id == row["id"]).values(hit_count=c.hit_count + 1)
             )
         resp = row["response"]
         return CacheHit(resp["message"], resp.get("model", alias), row["served_by"])
@@ -102,5 +100,8 @@ class CacheService:
         )
         async with self._engine.connect() as conn:
             row = (await conn.execute(stmt)).mappings().one()
-        return {"entries": int(row["entries"]), "live_entries": int(row["live"]),
-                "total_hits": int(row["hits"])}
+        return {
+            "entries": int(row["entries"]),
+            "live_entries": int(row["live"]),
+            "total_hits": int(row["hits"]),
+        }

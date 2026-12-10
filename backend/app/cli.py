@@ -102,14 +102,26 @@ def _hash_password() -> None:
 
 
 _PAIRS = [
-    ("a1/a2 paraphrase", "How do I reset my password on the dashboard?",
-     "What are the steps to reset my dashboard password?"),
-    ("b1/b2 paraphrase", "What is the refund policy for annual plans?",
-     "If I bought an annual plan, can I get my money back?"),
-    ("a1/a3 near-miss", "How do I reset my password on the dashboard?",
-     "How do I reset my two-factor authentication on the dashboard?"),
-    ("a1/unrelated", "How do I reset my password on the dashboard?",
-     "Compare TCP and UDP for game servers."),
+    (
+        "a1/a2 paraphrase",
+        "How do I reset my password on the dashboard?",
+        "What are the steps to reset my dashboard password?",
+    ),
+    (
+        "b1/b2 paraphrase",
+        "What is the refund policy for annual plans?",
+        "If I bought an annual plan, can I get my money back?",
+    ),
+    (
+        "a1/a3 near-miss",
+        "How do I reset my password on the dashboard?",
+        "How do I reset my two-factor authentication on the dashboard?",
+    ),
+    (
+        "a1/unrelated",
+        "How do I reset my password on the dashboard?",
+        "Compare TCP and UDP for game servers.",
+    ),
 ]
 _MODELS = ["BAAI/bge-small-en-v1.5", "sentence-transformers/all-MiniLM-L6-v2"]
 
@@ -132,7 +144,9 @@ async def _measure_cache() -> None:
             lines.append(f"  {label}: {scores[label]:.4f}")
         low = min(scores["a1/a2 paraphrase"], scores["b1/b2 paraphrase"])
         high = max(scores["a1/a3 near-miss"], scores["a1/unrelated"])
-        lines.append(f"  gap = min(paraphrase) {low:.4f} - max(near-miss, unrelated) {high:.4f} = {low - high:.4f}")
+        lines.append(
+            f"  gap = min(paraphrase) {low:.4f} - max(near-miss, unrelated) {high:.4f} = {low - high:.4f}"
+        )
     print(chr(10).join(lines))
 
 
@@ -148,21 +162,35 @@ async def _eval_routing(path: str) -> None:
     embedder = Embedder(timeout_s=10)
     await embedder.warm_up()
     classifier = await build_classifier(embedder, DATA_DIR / "router_examples.jsonl")
-    rows = [json.loads(ln) for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    rows = [
+        json.loads(ln) for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()
+    ]
     median = statistics.median(len(r["prompt"]) for r in rows)
     cases, correct, baseline = [], 0, 0
     for r in rows:
         route = await classifier.classify(r["prompt"])
         correct += route.tier == r["expected_tier"]
         baseline += ("smart" if len(r["prompt"]) > median else "fast") == r["expected_tier"]
-        cases.append({"id": r["id"], "expected": r["expected_tier"], "actual": route.tier, "reason": route.reason})
-    print(json.dumps({
-        "total": len(rows),
-        "correct": correct,
-        "accuracy": correct / len(rows),
-        "baseline_length_accuracy": baseline / len(rows),
-        "cases": cases,
-    }, indent=2))
+        cases.append(
+            {
+                "id": r["id"],
+                "expected": r["expected_tier"],
+                "actual": route.tier,
+                "reason": route.reason,
+            }
+        )
+    print(
+        json.dumps(
+            {
+                "total": len(rows),
+                "correct": correct,
+                "accuracy": correct / len(rows),
+                "baseline_length_accuracy": baseline / len(rows),
+                "cases": cases,
+            },
+            indent=2,
+        )
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -174,7 +202,9 @@ def main(argv: list[str] | None = None) -> None:
     ev.add_argument("path", nargs="?", default=None)
     sub.add_parser("measure-cache", help="print cosine scores for the cache calibration pairs")
     sub.add_parser("reset-demo", help="re-arm the budget-demo key (clear its month spend)")
-    sa = sub.add_parser("set-allowlist", help="replace a team's model allowlist: set-allowlist <team> <alias>...")
+    sa = sub.add_parser(
+        "set-allowlist", help="replace a team's model allowlist: set-allowlist <team> <alias>..."
+    )
     sa.add_argument("team")
     sa.add_argument("aliases", nargs="+")
     args = parser.parse_args(argv)

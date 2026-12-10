@@ -60,8 +60,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await embedder.warm_up()
         app.state.cache = CacheService(app.state.engine)
         app.state.pipeline = Pipeline(
-            cfg, prices, build_providers(cfg), app.state.budget,
-            cache=app.state.cache, embedder=embedder,
+            cfg,
+            prices,
+            build_providers(cfg),
+            app.state.budget,
+            cache=app.state.cache,
+            embedder=embedder,
             classifier=await _build_router(embedder),
         )
     try:

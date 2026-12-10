@@ -59,15 +59,24 @@ async def redis() -> AsyncIterator[Redis]:
 
 
 @pytest.fixture
-async def env(engine: AsyncEngine, redis: Redis) -> AsyncIterator[tuple[httpx.AsyncClient, FakeAdapter]]:
+async def env(
+    engine: AsyncEngine, redis: Redis
+) -> AsyncIterator[tuple[httpx.AsyncClient, FakeAdapter]]:
     async with engine.begin() as conn:
         await conn.execute(text("TRUNCATE virtual_keys, cache_entries"))
         for raw in (KEY_A, KEY_B):
             await conn.execute(
                 virtual_keys.insert().values(
-                    id=new_id(), key_hash=hash_key(raw), key_prefix=raw[:12], team=raw[-1],
-                    monthly_budget_usd=Decimal(5), rpm=600, allowlist=["fast"],
-                    cache_enabled=True, cache_threshold=Decimal("0.9"), status="active",
+                    id=new_id(),
+                    key_hash=hash_key(raw),
+                    key_prefix=raw[:12],
+                    team=raw[-1],
+                    monthly_budget_usd=Decimal(5),
+                    rpm=600,
+                    allowlist=["fast"],
+                    cache_enabled=True,
+                    cache_threshold=Decimal("0.9"),
+                    status="active",
                 )
             )
     alpha = FakeAdapter("alpha")
@@ -78,8 +87,12 @@ async def env(engine: AsyncEngine, redis: Redis) -> AsyncIterator[tuple[httpx.As
     app = create_app()
     app.state.cache = CacheService(engine)
     app.state.pipeline = Pipeline(
-        cfg, prices, {"alpha": alpha}, BudgetTracker(redis, engine),
-        cache=app.state.cache, embedder=StubEmbedder(),  # type: ignore[arg-type]
+        cfg,
+        prices,
+        {"alpha": alpha},
+        BudgetTracker(redis, engine),
+        cache=app.state.cache,
+        embedder=StubEmbedder(),  # type: ignore[arg-type]
     )
     app.state.auth = Authenticator(engine, redis)
     app.state.limiter = RateLimiter(redis)
@@ -137,12 +150,18 @@ async def test_uncacheable_requests_never_hit(env: tuple[httpx.AsyncClient, Fake
     assert again.headers["x-prism-cache"] == "miss"
 
 
-async def test_expired_entry_misses(env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine) -> None:
+async def test_expired_entry_misses(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine
+) -> None:
     c, alpha = env
     alpha.queue(FakeAdapter.ok())
     await ask(c, "How do I reset my password?")
     async with engine.connect() as conn:
-        row = (await conn.execute(text("SELECT key_id, alias, sys_hash, guard_hash FROM cache_entries"))).one()
+        row = (
+            await conn.execute(
+                text("SELECT key_id, alias, sys_hash, guard_hash FROM cache_entries")
+            )
+        ).one()
     service = CacheService(engine)
     args = (row.key_id, row.alias, row.sys_hash, row.guard_hash, vec(1, 0), 0.9)
     assert await service.lookup(*args) is not None
@@ -150,7 +169,9 @@ async def test_expired_entry_misses(env: tuple[httpx.AsyncClient, FakeAdapter], 
     assert await service.lookup(*args, now=later) is None
 
 
-async def test_streaming_hit_is_one_chunk_then_done(env: tuple[httpx.AsyncClient, FakeAdapter]) -> None:
+async def test_streaming_hit_is_one_chunk_then_done(
+    env: tuple[httpx.AsyncClient, FakeAdapter],
+) -> None:
     c, alpha = env
     alpha.queue(FakeAdapter.ok())
     await ask(c, "How do I reset my password?")
@@ -175,7 +196,9 @@ async def test_cache_hit_served_when_budget_is_exhausted(
             await conn.execute(text("SELECT id FROM virtual_keys WHERE team = 'a'"))
         ).scalar_one()
     budget = BudgetTracker(redis, engine)
-    await redis.set(budget.counter_key(key_id, datetime.now(UTC)), 10 * 10**9)  # $10 > the $5 budget
+    await redis.set(
+        budget.counter_key(key_id, datetime.now(UTC)), 10 * 10**9
+    )  # $10 > the $5 budget
     miss = await ask(c, "Explain how TCP congestion control works in detail.")
     assert miss.status_code == 402 and miss.json()["error"]["code"] == "budget_exceeded"
     hit = await ask(c, "What are the steps to reset my password?")
@@ -184,20 +207,27 @@ async def test_cache_hit_served_when_budget_is_exhausted(
 
 
 def _multimodal(text: str, url: str) -> list[dict]:
-    return [{"role": "user", "content": [
-        {"type": "text", "text": text},
-        {"type": "image_url", "image_url": {"url": url}},
-    ]}]
+    return [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": text},
+                {"type": "image_url", "image_url": {"url": url}},
+            ],
+        }
+    ]
 
 
 async def test_multimodal_message_passes_through_and_skips_cache(
-    env: tuple[httpx.AsyncClient, FakeAdapter]
+    env: tuple[httpx.AsyncClient, FakeAdapter],
 ) -> None:
     c, alpha = env
     prompt = "How do I reset my password?"
     headers = {"Authorization": f"Bearer {KEY_A}"}
     sent = _multimodal(prompt, "https://example.com/a.png")
-    first = await c.post("/v1/chat/completions", json={"model": "fast", "messages": sent}, headers=headers)
+    first = await c.post(
+        "/v1/chat/completions", json={"model": "fast", "messages": sent}, headers=headers
+    )
     other = await c.post(
         "/v1/chat/completions",
         json={"model": "fast", "messages": _multimodal(prompt, "https://example.com/b.png")},

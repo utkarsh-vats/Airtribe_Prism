@@ -65,7 +65,11 @@ async def usage_by_day(
 
 
 def _log_json(r: Any) -> dict[str, Any]:
-    out = {k: v for k, v in r.items() if k not in ("id", "key_id", "cost_usd", "provider_cost_usd", "created_at")}
+    out = {
+        k: v
+        for k, v in r.items()
+        if k not in ("id", "key_id", "cost_usd", "provider_cost_usd", "created_at")
+    }
     out["id"] = str(r["id"])
     out["key_id"] = None if r["key_id"] is None else str(r["key_id"])
     out["cost_usd"] = format_usd(r["cost_usd"])

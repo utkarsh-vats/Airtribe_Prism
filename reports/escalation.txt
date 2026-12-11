@@ -1,12 +1,29 @@
-# Refusal escalation, live against the compose gateway (playground seed key, mock providers)
-# request: model=fast, prompt contains [refuse] (alpha-small refuses; allowlist includes smart)
+# Refusal escalation, live against the compose gateway (playground seed key, mock providers), regenerated 2026-12-11 after the fix batch
+# 1. model=fast, prompt contains [refuse]: alpha-small refuses, smart answers
 HTTP/1.1 200 OK
 x-prism-provider: alpha
 x-prism-escalated: true
 x-prism-fallback: false
-x-prism-cost-usd: 0.00053064
-answering model: alpha-large
+x-prism-cost-usd: 0.000656535
 
-# same prompt without the marker: no escalation header
+# 2. model=auto with an easy prompt that contains [refuse]: x-prism-route becomes smart
 HTTP/1.1 200 OK
 x-prism-provider: alpha
+x-prism-route: smart
+x-prism-escalated: true
+x-prism-fallback: false
+x-prism-cost-usd: 0.000613965
+
+# 3. same as 1 again: the escalated smart answer is served from the cache (cost 0 means a cache hit, no second escalation)
+HTTP/1.1 200 OK
+x-prism-provider: alpha
+x-prism-fallback: false
+x-prism-cost-usd: 0
+
+# 4. same prompt without the marker: no escalation header
+HTTP/1.1 200 OK
+x-prism-provider: alpha
+x-prism-fallback: false
+x-prism-cost-usd: 0.00001617
+
+# 5. re-check of case 3 headers (verified 2026-12-11): x-prism-cache: hit, x-prism-cost-usd: 0, no x-prism-escalated

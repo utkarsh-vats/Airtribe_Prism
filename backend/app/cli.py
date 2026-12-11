@@ -223,7 +223,7 @@ async def _eval_routing(path: str) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("seed", help="upsert starter tenants and model prices")
+    sub.add_parser("seed", help="insert starter tenants and model prices (never overwrites existing rows)")
     sub.add_parser("hash-password", help="print an argon2 hash for ADMIN_PASSWORD_HASH")
     ev = sub.add_parser("eval-routing", help="score the auto router on a labelled jsonl file")
     ev.add_argument("path", nargs="?", default=None)

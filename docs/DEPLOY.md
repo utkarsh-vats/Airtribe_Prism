@@ -48,7 +48,7 @@ Ports are bound to `127.0.0.1` only; the tunnel is the public entry point.
 
 ## 2. Cloudflare Tunnel
 
-A dedicated tunnel named `prism` (separate from any other tunnel on the box) runs as a docker container with host networking, so it can reach the loopback-bound gateway ports. Its token lives in `/etc/prism/tunnel.env` (`TUNNEL_TOKEN=...`, mode 600):
+A dedicated tunnel named `prism` (separate from any other tunnel on the box) runs as a docker container with host networking, so it can reach the loopback-bound gateway ports. Its token lives in `/etc/prism/tunnel.env` (`TUNNEL_TOKEN=...`), owned `root:<user>` with mode 640 (the docker CLI reads it as that user, so 600 would fail):
 
 ```bash
 docker run -d --name prism-tunnel --restart unless-stopped --network host   --env-file /etc/prism/tunnel.env   cloudflare/cloudflared:latest tunnel --no-autoupdate run
@@ -67,16 +67,18 @@ Public hostnames are managed in the Cloudflare Zero Trust dashboard (Networks > 
 
 ## 3. Verify streaming over the tunnel (H2)
 
-`-N` disables curl's buffering. Chunks must arrive one by one, not all at the end:
+Create a key in the console (Overview > Create key) and export it as `PRISM_KEY`; never commit it. `-N` disables curl's buffering. Chunks must arrive one by one, not all at the end:
 
 ```bash
 curl -N https://api-prism.obtuse.in/v1/chat/completions \
-  -H "Authorization: Bearer prism-sk-playground-9x8y7z" \
+  -H "Authorization: Bearer $PRISM_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"live","stream":true,"messages":[{"role":"user","content":"Count from 1 to 10, one number per line."}]}'
 ```
 
 Expect `data: {...}` lines appearing progressively and a final `data: [DONE]`. Also check the headers (`curl -i`): `x-prism-provider`, `x-prism-request-id`. If everything arrives in one burst, something upstream is buffering (a proxy in front of the tunnel); the gateway itself sends `X-Accel-Buffering: no` and `Cache-Control: no-cache`.
+
+**Production keys.** The seeded demo keys (including `prism-sk-playground-9x8y7z`) come from the public starter data and are in git history, so treat them as public. In prod, disable the seeded playground key (console Overview > Disable on the `playground` row, or `PATCH /admin/keys/{id}` with `{"status":"disabled"}`) and use a private key created in the console for the Playground and for testing. The `live` alias reaches paid providers.
 
 ## 4. Operations
 

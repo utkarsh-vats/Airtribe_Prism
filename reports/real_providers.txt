@@ -1,0 +1,16 @@
+# S17 real providers via config only — 2026-12-09
+Spike: openrouter openai/gpt-6-luna non-stream 200 (usage present); stream 200, 106 chunks, ttfc 1034ms, final chunk carries usage.
+Live alias (playground key, gateway on 127.0.0.1:8080):
+  non-stream: x-prism-provider=openrouter, 12 prompt + 71 completion tokens, cost_usd 0.000036700 (= 12*0.10/1e6 + 71*0.50/1e6)
+  stream:     provider=openrouter, 11 + 10 tokens, cost_usd 0.000006100 (settled from final-chunk usage)
+  request_logs rows: status=ok, resolved_provider=openrouter, resolved_model=openai/gpt-6-luna
+Prices: openai/gpt-6-luna 0.10/0.50, gemini-3.5-flash-lite 0.30/2.50 per 1M (OpenRouter catalog, read 2026-12-07).
+Gemini fallback not exercised (GEMINI_API_KEY not set; provider optional, skipped).
+
+## git diff --stat (core code untouched: nothing under backend/app/)
+ .env.example                    |  2 +-
+ backend/data/gateway.json       |  4 +++-
+ backend/data/model_pricing.json |  3 ++-
+ backend/tests/test_config.py    | 12 ++++++++++++
+ 4 files changed, 18 insertions(+), 3 deletions(-)
+(untracked) backend/spikes/openrouter_spike.py

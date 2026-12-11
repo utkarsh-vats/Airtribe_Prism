@@ -1,0 +1,74 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: prism
+      POSTGRES_PASSWORD: prism
+      POSTGRES_DB: prism
+    ports: ["127.0.0.1:${PRISM_PG_PORT:-5433}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prism -d prism"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8
+    ports: ["127.0.0.1:${PRISM_REDIS_PORT:-6379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mock-alpha:
+    image: python:3.14-slim
+    command: ["python", "/app/mock_provider.py", "--port", "9001", "--name", "alpha"]
+    volumes:
+      - ./backend/scripts/mock_provider.py:/app/mock_provider.py:ro
+    ports: ["127.0.0.1:${PRISM_ALPHA_PORT:-9001}:9001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9001/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mock-beta:
+    image: python:3.14-slim
+    command: ["python", "/app/mock_provider.py", "--port", "9002", "--name", "beta"]
+    volumes:
+      - ./backend/scripts/mock_provider.py:/app/mock_provider.py:ro
+    ports: ["127.0.0.1:${PRISM_BETA_PORT:-9002}:9002"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:9002/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    build: ./backend
+    env_file:
+      - path: .env  # secrets and optional provider keys; never baked into the image
+        required: false
+    environment:
+      # inside compose the services are reached by name, not the host-published ports
+      DATABASE_URL: postgresql+asyncpg://prism:prism@postgres:5432/prism
+      REDIS_URL: redis://redis:6379/0
+      GATEWAY_CONFIG: /app/data/gateway.json  # a host-dev override in .env must not leak in
+      ALPHA_API_KEY: ${ALPHA_API_KEY:-mock-key-alpha}
+      BETA_API_KEY: ${BETA_API_KEY:-mock-key-beta}
+    ports: ["127.0.0.1:${PRISM_GATEWAY_PORT:-8080}:8080"]
+    volumes:
+      - models:/models
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      mock-alpha: {condition: service_healthy}
+      mock-beta: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  models:

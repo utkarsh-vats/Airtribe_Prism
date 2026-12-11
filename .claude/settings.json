@@ -33,9 +33,19 @@
       "Bash(git checkout -- :*)",
       "Bash(docker compose down -v:*)",
       "Bash(rm -rf:*)",
-      "Read(./.env)",
-      "Read(./backend/.env)",
-      "Read(./console/.env.local)"
+      "Read(./.env*)",
+      "Read(./console/.env*)",
+      "Read(./backend/.env*)",
+      "Read(./console/.env.local)",
+      "Bash(cat .env*)",
+      "Bash(cat ./.env*)",
+      "Bash(grep * .env*)",
+      "Bash(type .env*)",
+      "Bash(source .env*)",
+      "Bash(head .env*)",
+      "Bash(tail .env*)",
+      "Bash(less .env*)",
+      "Bash(more .env*)"
     ]
   }
 }

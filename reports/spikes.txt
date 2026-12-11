@@ -1,0 +1,7 @@
+## S2a embed (fastembed, BAAI/bge-small-en-v1.5, Python 3.14.3)
+warm cache: load_ms=1292 dim=384 first_ms=20.9 warm_ms=15.7
+cold first run: load_ms=47633 (includes model download) dim=384 first_ms=516.9 warm_ms=27.1
+Note: fastembed pulls a quantised ONNX build (Qdrant/bge-small-en-v1.5-onnx-Q); no 3.14 wheel problems.
+
+## S2b gemini
+PENDING: GEMINI_API_KEY not set; re-check at S17.

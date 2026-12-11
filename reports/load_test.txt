@@ -1,0 +1,29 @@
+## load test (S17m, 2026-12-09T09:08:23Z) — billed = provider cost + 10% markup
+Bursting 30 requests at concurrency 10 ...
+
+Burst finished in 0.5s
+  accepted (200):      10
+  rate limited (429):  20
+  latency avg/p95 ms:  412 / 515
+
+Client-side accounting totals - compare with your usage API for this key:
+  accepted requests:   10
+  prompt tokens:       120
+  completion tokens:   266
+  sum of cost headers: 0.000195 USD (10 of 10 had a numeric header)
+
+Over-admission check OK: 10 accepted <= limit 10.
+
+## /admin/usage delta key_id=01a24fc0-fb64-7285-ab04-e7b6824569f3
+  requests           10
+  prompt_tokens      120
+  completion_tokens  266
+  rejections         20
+  billed_usd         0.00019536
+  provider_cost_usd  0.0001776
+  margin_usd         0.00001776
+  client header sum   0.000195
+  expected provider   0.0001776  (tokens x alpha-small price)
+  expected billed     0.00019536  (x1.10)
+  header sum is printed by load_test.py at 6 dp; billed delta at 6 dp = 0.000195
+RECONCILED

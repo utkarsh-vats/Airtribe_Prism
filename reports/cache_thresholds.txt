@@ -1,0 +1,20 @@
+Fetching 5 files:   0%|          | 0/5 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+F:\Airtribe\Assignments\2026-11-27_Prism\backend\.venv\Lib\site-packages\huggingface_hub\file_download.py:149: UserWarning: `huggingface_hub` cache-system uses symlinks by default to efficiently store duplicated files but your machine does not support them in C:\Users\DELL\AppData\Local\Temp\fastembed_cache. Caching files will still work but in a degraded version that might require more space on your disk. This warning can be disabled by setting the `HF_HUB_DISABLE_SYMLINKS_WARNING` environment variable. For more details, see https://huggingface.co/docs/huggingface_hub/how-to-cache#limitations.
+To support symlinks on Windows, you either need to activate Developer Mode or to run Python as an administrator. In order to activate developer mode, see this article: https://docs.microsoft.com/en-us/windows/apps/get-started/enable-your-device-for-development
+  warnings.warn(message)
+F:\Airtribe\Assignments\2026-11-27_Prism\backend\.venv\Lib\site-packages\huggingface_hub\file_download.py:149: UserWarning: `huggingface_hub` cache-system uses symlinks by default to efficiently store duplicated files but your machine does not support them in C:\Users\DELL\AppData\Local\Temp\fastembed_cache\models--Qdrant--all-MiniLM-L6-v2-onnx. Caching files will still work but in a degraded version that might require more space on your disk. This warning can be disabled by setting the `HF_HUB_DISABLE_SYMLINKS_WARNING` environment variable. For more details, see https://huggingface.co/docs/huggingface_hub/how-to-cache#limitations.
+To support symlinks on Windows, you either need to activate Developer Mode or to run Python as an administrator. In order to activate developer mode, see this article: https://docs.microsoft.com/en-us/windows/apps/get-started/enable-your-device-for-development
+  warnings.warn(message)
+Fetching 5 files:  20%|##        | 1/5 [00:00<00:02,  1.71it/s]Fetching 5 files:  80%|########  | 4/5 [00:00<00:00,  7.04it/s]Fetching 5 files:  80%|########  | 4/5 [00:20<00:00,  7.04it/s]Fetching 5 files: 100%|##########| 5/5 [00:52<00:00, 14.46s/it]Fetching 5 files: 100%|##########| 5/5 [00:52<00:00, 10.45s/it]
+== BAAI/bge-small-en-v1.5
+  a1/a2 paraphrase: 0.9825
+  b1/b2 paraphrase: 0.8693
+  a1/a3 near-miss: 0.8486
+  a1/unrelated: 0.4186
+  gap = min(paraphrase) 0.8693 - max(near-miss, unrelated) 0.8486 = 0.0206
+== sentence-transformers/all-MiniLM-L6-v2
+  a1/a2 paraphrase: 0.9509
+  b1/b2 paraphrase: 0.7011
+  a1/a3 near-miss: 0.7567
+  a1/unrelated: -0.1346
+  gap = min(paraphrase) 0.7011 - max(near-miss, unrelated) 0.7567 = -0.0556

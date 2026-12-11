@@ -1,0 +1,13 @@
+{
+  "_comment": "Extra tenant for the console Playground and demo (DESIGN §4). Not part of the starter pack.",
+  "tenants": [
+    {
+      "team": "playground",
+      "virtual_key": "prism-sk-playground-9x8y7z",
+      "monthly_budget_usd": 5,
+      "rate_limit": { "requests_per_minute": 30 },
+      "model_allowlist": ["fast", "smart", "auto", "live", "hermes", "daedalus", "thoth", "athena", "argus"],
+      "semantic_cache": { "enabled": true, "similarity_threshold": 0.90 }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+# S17n named aliases (config + prices only), 2026-12-09 — playground key, live OpenRouter
+/v1/models (playground): fast smart auto live hermes daedalus thoth athena argus
+hermes   200 provider=openrouter fallback=false cost 0.00008723
+daedalus 200 provider=openrouter fallback=false cost 0.000038159
+thoth    200 provider=openrouter fallback=false cost 0.00000462
+athena   200 provider=openrouter fallback=false cost 0.001188
+argus    200 (text + image_url part, 32x32 PNG) provider=openrouter fallback=false cost 0.00036476, cache=miss
+Costs are billed (list price + 10% margin).
+Core change for argus: guard.py only — text-parts-only extraction and "any non-text part => not cacheable"
+(images are never cache-keyed by their text alone). Content arrays pass to the provider unchanged (tests:
+test_cache.py::test_multimodal_message_passes_through_and_skips_cache, test_cache_guard.py::test_content_parts_use_text_only,
+test_chat_api.py::test_auto_routes_on_text_parts_of_a_multimodal_message).
+Allowlist: `uv run python -m app.cli set-allowlist playground fast smart auto live hermes daedalus thoth athena argus`

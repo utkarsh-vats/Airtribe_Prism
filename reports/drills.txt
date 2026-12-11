@@ -1,0 +1,20 @@
+# drills 2026-12-09T07:41:34Z
+== baseline (alpha healthy)
+  status=200 provider=alpha fallback=false elapsed=0.030855s
+== alpha down
+  status=200 provider=beta fallback=true elapsed=0.091136s
+== alpha slow (latency 3000 ms)
+  status=200 provider=beta fallback=true elapsed=2.048643s
+== alpha flaky (fail_rate 0.3), 10 requests
+  status=200 provider=alpha fallback=false elapsed=0.228072s
+  status=200 provider=alpha fallback=false elapsed=0.241192s
+  status=200 provider=alpha fallback=false elapsed=0.025129s
+  status=200 provider=alpha fallback=false elapsed=0.126981s
+  status=200 provider=alpha fallback=false elapsed=0.024346s
+  status=200 provider=alpha fallback=false elapsed=0.289459s
+  status=200 provider=alpha fallback=false elapsed=0.048498s
+  status=200 provider=alpha fallback=false elapsed=0.027391s
+  status=200 provider=alpha fallback=false elapsed=0.028786s
+  status=200 provider=alpha fallback=false elapsed=0.258845s
+== alpha restored
+  status=200 provider=alpha fallback=false elapsed=0.026557s

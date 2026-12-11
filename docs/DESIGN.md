@@ -90,6 +90,9 @@ prism/
 - `optional: true` → provider is skipped (and aliases using it as primary fall through to fallbacks) when its key env var is unset.
 - Price table = starter `model_pricing.json` + `gemini-3.5-flash-lite` (fill real prices from Google's pricing page; document the date).
 - Seed tenants = starter `seed_keys.json` unchanged, **plus** one documented extra tenant `playground` / `prism-sk-playground-9x8y7z` (allowlist `fast, smart, auto, live`, cache on 0.90, budget $5, RPM 30) for the console Playground and demo.
+- **Implemented deviations (S17/S17m/S17n, approved):** `live` = `openrouter/openai/gpt-6-luna` → `gemini/gemini-3.5-flash-lite` → `alpha/alpha-small`; an `openrouter` provider (optional, `OPENROUTER_API_KEY`) is added; `pricing` block `{"default_markup_pct": "10", "provider_markup_pct": {}}` (tenants are billed provider cost × (1 + pct/100), provider cost tracked separately, §7).
+- **Named aliases** (config + prices only; each `openrouter/<model>` → `gemini/gemini-3.5-flash-lite` (if key set) → `alpha/alpha-small`, `max_tokens` ceiling 2048): `hermes` (qwen/qwen3.5-flash-02-23, quick answers), `daedalus` (deepseek/deepseek-v4.1-flash, code), `thoth` (anthropic/claude-haiku-5.5, documentation/writing), `athena` (google/gemini-3.7-flash, hard reasoning), `argus` (google/gemini-3.5-flash-lite, images: content arrays pass through unchanged; messages with non-text parts are never cached; router and identifier guard use the text parts only).
+- The `playground` tenant's allowlist is therefore **nine aliases**: `fast, smart, auto, live, hermes, daedalus, thoth, athena, argus` (seed data for fresh deploys; existing DBs: `cli set-allowlist playground <aliases...>`).
 
 ## §5 Request path (order is part of the design)
 

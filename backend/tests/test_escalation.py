@@ -104,7 +104,9 @@ async def test_refusal_returned_unchanged_when_smart_fails(
     (event,) = _events(client)
     assert event.escalated is False and (event.fallback, event.retries) == (False, 0)
     assert event.resolved_provider == "alpha"
-    assert event.resolved_model == "alpha-small" and event.cost_usd == _billed("alpha-small", 1000, 20)
+    assert event.resolved_model == "alpha-small" and event.cost_usd == _billed(
+        "alpha-small", 1000, 20
+    )
 
 
 async def test_smart_refusal_and_normal_answers_are_not_escalated(
@@ -147,3 +149,78 @@ async def test_stream_is_never_escalated(client: httpx.AsyncClient, alpha: FakeA
     r = await client.post("/v1/chat/completions", json={**BODY, "stream": True})
     assert r.status_code == 200 and "x-prism-escalated" not in r.headers
     assert len(alpha.calls) == 1
+
+
+async def test_escalation_headers_and_log_for_auto(
+    client: httpx.AsyncClient, alpha: FakeAdapter
+) -> None:
+    from app.router.classify import Classifier
+    from app.router.knn import Knn
+
+    class _NoEmbedder:
+        async def embed(self, text: str) -> list[float] | None:
+            return None
+
+    client._transport.app.state.pipeline.classifier = Classifier(_NoEmbedder(), Knn([], []))  # type: ignore[attr-defined,arg-type]
+    alpha.queue(FakeAdapter.ok(REFUSAL), FakeAdapter.ok("full answer"))
+    r = await client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "auto",
+            "messages": [{"role": "user", "content": "What is the capital of France?"}],
+        },
+    )
+    assert r.headers["x-prism-route"] == "smart" and r.headers["x-prism-escalated"] == "true"
+    (event,) = _events(client)
+    reason = event.route_reason
+    assert reason is not None and reason.endswith(" → escalated: refusal")
+    assert len(reason) > len(" → escalated: refusal")  # the auto reason is kept in front
+    assert event.upstream_ms is not None
+
+
+async def test_escalated_upstream_ms_sums_both_attempts(
+    client: httpx.AsyncClient, alpha: FakeAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    ticks = iter(range(1000))  # pipeline-only clock: each attempt reads it twice, 100 ms apart
+    fake = SimpleNamespace(perf_counter=lambda: next(ticks) * 0.1)
+    monkeypatch.setattr("app.gateway.pipeline.time", fake)
+    alpha.queue(FakeAdapter.ok(REFUSAL), FakeAdapter.ok("full answer"))
+    r = await client.post("/v1/chat/completions", json=BODY)
+    assert r.headers["x-prism-escalated"] == "true"
+    (event,) = _events(client)
+    assert event.upstream_ms == 200  # 100 ms + 100 ms
+
+
+async def test_budget_counter_matches_both_attempts(
+    client: httpx.AsyncClient,
+    alpha: FakeAdapter,
+    redis: Any,
+    engine: AsyncEngine,
+) -> None:
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from app.gateway.auth import hash_key
+    from app.gateway.budget import BudgetTracker
+    from app.money import to_nano
+
+    alpha.queue(
+        FakeAdapter.ok(REFUSAL, prompt=1234, completion=21),
+        FakeAdapter.ok("a full answer", prompt=1234, completion=377),
+    )
+    r = await client.post("/v1/chat/completions", json=BODY)
+    assert r.headers["x-prism-escalated"] == "true"
+    expected = _billed("alpha-small", 1234, 21) + _billed("alpha-large", 1234, 377)  # per attempt
+    async with engine.connect() as conn:
+        key_id = (
+            await conn.execute(
+                select(virtual_keys.c.id).where(virtual_keys.c.key_hash == hash_key(GOOD))
+            )
+        ).scalar_one()
+    raw = await redis.get(BudgetTracker.counter_key(key_id, datetime.now(UTC)))
+    (event,) = _events(client)
+    assert int(raw) == to_nano(expected) == to_nano(event.cost_usd)
+    assert r.headers["x-prism-cost-usd"] == format_usd(expected)

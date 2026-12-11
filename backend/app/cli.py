@@ -70,6 +70,33 @@ async def reset_demo(engine: AsyncEngine, redis: Any, now: datetime | None = Non
     return deleted.rowcount
 
 
+async def purge_refusals(engine: AsyncEngine) -> int:
+    """Delete cached entries whose reply is a refusal (same detection as escalation)."""
+    from sqlalchemy import delete, select
+
+    from app.db import cache_entries
+    from app.gateway.escalation import is_refusal
+
+    c = cache_entries.c
+    async with engine.begin() as conn:
+        rows = (await conn.execute(select(c.id, c.response))).all()
+        ids = [
+            r.id for r in rows if is_refusal({"choices": [{"message": r.response.get("message")}]})
+        ]
+        if ids:
+            await conn.execute(delete(cache_entries).where(c.id.in_(ids)))
+    return len(ids)
+
+
+async def _purge_refusals() -> None:
+    engine = make_engine(get_settings().database_url)
+    try:
+        n = await purge_refusals(engine)
+    finally:
+        await engine.dispose()
+    print(f"purged {n} cached refusal(s)")
+
+
 async def _reset_demo() -> None:
     from redis.asyncio import Redis
 
@@ -202,6 +229,7 @@ def main(argv: list[str] | None = None) -> None:
     ev.add_argument("path", nargs="?", default=None)
     sub.add_parser("measure-cache", help="print cosine scores for the cache calibration pairs")
     sub.add_parser("reset-demo", help="re-arm the budget-demo key (clear its month spend)")
+    sub.add_parser("purge-refusals", help="delete cached refusal replies from the semantic cache")
     sa = sub.add_parser(
         "set-allowlist", help="replace a team's model allowlist: set-allowlist <team> <alias>..."
     )
@@ -214,6 +242,8 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(_eval_routing(args.path or str(DATA_DIR / "routing_eval.jsonl")))
     elif args.command == "reset-demo":
         asyncio.run(_reset_demo())
+    elif args.command == "purge-refusals":
+        asyncio.run(_purge_refusals())
     elif args.command == "set-allowlist":
         asyncio.run(_set_allowlist(args.team, args.aliases))
     elif args.command == "measure-cache":

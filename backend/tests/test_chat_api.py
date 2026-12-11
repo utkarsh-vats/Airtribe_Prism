@@ -360,7 +360,6 @@ async def test_models_lists_named_aliases_for_an_allowed_key(
 async def test_cors_accepts_a_list_of_origins(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.main import create_app
 
-
     assert parse_origins(" https://a.example , ,https://b.example,*") == [
         "https://a.example",
         "https://b.example",
@@ -372,7 +371,11 @@ async def test_cors_accepts_a_list_of_origins(monkeypatch: pytest.MonkeyPatch) -
     finally:
         get_settings.cache_clear()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
-        for origin, ok in [("https://a.example", True), ("https://b.example", True), ("https://c.example", False)]:
+        for origin, ok in [
+            ("https://a.example", True),
+            ("https://b.example", True),
+            ("https://c.example", False),
+        ]:
             pre = await c.options(
                 "/v1/chat/completions",
                 headers={"Origin": origin, "Access-Control-Request-Method": "POST"},

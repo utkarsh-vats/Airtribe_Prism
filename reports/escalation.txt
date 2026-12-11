@@ -1,0 +1,12 @@
+# Refusal escalation, live against the compose gateway (playground seed key, mock providers)
+# request: model=fast, prompt contains [refuse] (alpha-small refuses; allowlist includes smart)
+HTTP/1.1 200 OK
+x-prism-provider: alpha
+x-prism-escalated: true
+x-prism-fallback: false
+x-prism-cost-usd: 0.00053064
+answering model: alpha-large
+
+# same prompt without the marker: no escalation header
+HTTP/1.1 200 OK
+x-prism-provider: alpha

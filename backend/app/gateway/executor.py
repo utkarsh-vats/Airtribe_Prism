@@ -1,8 +1,9 @@
 import asyncio
 import random
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.config import GatewayConfig
 from app.errors import InvalidRequestError, UpstreamError
@@ -15,6 +16,9 @@ from app.providers.base import (
     ProviderAdapter,
     ProviderError,
 )
+
+if TYPE_CHECKING:
+    from app.gateway.health import ProviderHealth
 
 Sleep = Callable[[float], Awaitable[None]]
 
@@ -59,7 +63,9 @@ class Executor:
         providers: dict[str, ProviderAdapter],
         sleep: Sleep = asyncio.sleep,
         rng: random.Random | None = None,
+        health: ProviderHealth | None = None,
     ) -> None:
+        self._health = health
         self._retry = cfg.retry
         self._deadline_s = cfg.failover_deadline_s
         self._providers = providers
@@ -102,6 +108,10 @@ class Executor:
         served, (first, chunks) = await self._run(chain, req, trace, call)
         return OpenedStream(served.target, served.fallback, served.retries, first, chunks)
 
+    async def _record(self, provider: str, ok: bool, started: float) -> None:
+        if self._health is not None:
+            await self._health.record(provider, ok, int((time.perf_counter() - started) * 1000))
+
     async def _run(
         self,
         chain: list[Target],
@@ -124,14 +134,18 @@ class Executor:
                 attempts += 1
                 trace.provider, trace.model = target.provider, target.model
                 trace.retries, trace.fallback = attempts - 1, target != chain[0]
+                started = time.perf_counter()
                 try:
                     async with asyncio.timeout(remaining):
                         result = await call(
                             adapter, ChatRequest(target.model, req.messages, req.extra)
                         )
                 except TimeoutError:
+                    await self._record(target.provider, False, started)
                     raise UpstreamError("Upstream provider unavailable") from None
                 except ProviderError as exc:
+                    # a 4xx means the provider answered: not a health failure
+                    await self._record(target.provider, exc.kind is ErrorKind.CLIENT, started)
                     if exc.kind is ErrorKind.CLIENT:
                         raise InvalidRequestError(
                             "The upstream provider rejected the request"
@@ -147,6 +161,7 @@ class Executor:
                         await self._sleep(pause)
                         continue
                     break  # DOWN / RATE_LIMITED / TIMEOUT, or a second TRANSIENT: next target
+                await self._record(target.provider, True, started)
                 return Served(target, target != chain[0], attempts - 1), result
             if attempts >= self._retry.max_attempts or deadline - loop.time() <= 0:
                 break

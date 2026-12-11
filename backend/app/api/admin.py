@@ -202,6 +202,18 @@ async def patch_key(key_id: UUID, body: PatchKeyBody, request: Request) -> dict[
     return {"id": str(key_id), "status": body.status}
 
 
+@guarded.get("/providers/health")
+async def providers_health(request: Request) -> dict[str, Any]:
+    pipeline = request.app.state.pipeline
+    health = pipeline.health
+    if health is None:
+        return {"window_s": None, "data": []}
+    return {
+        "window_s": pipeline.cfg.degradation.window_s,
+        "data": await health.snapshot(p.name for p in pipeline.cfg.providers),
+    }
+
+
 @guarded.get("/cache/stats")
 async def cache_stats(request: Request) -> dict[str, int]:
     cache = getattr(request.app.state, "cache", None)

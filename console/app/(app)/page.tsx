@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import CreateKeyDialog from "@/components/CreateKeyDialog";
 import { pct, usd } from "@/lib/format";
-import type { DailyRow, KeyInfo, Usage } from "@/lib/types";
+import type { DailyRow, KeyInfo, ProviderHealth, Usage } from "@/lib/types";
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`/api/admin/${path}`);
@@ -82,6 +82,11 @@ export default function Overview() {
     queryKey: ["daily"],
     queryFn: () => getJson<{ data: DailyRow[] }>(`usage/daily?from=${daysAgo30()}`),
   });
+  const health = useQuery({
+    queryKey: ["provider-health"],
+    queryFn: () => getJson<{ window_s: number | null; data: ProviderHealth[] }>("providers/health"),
+    refetchInterval: 15_000,
+  });
   const keys = useQuery({ queryKey: ["keys"], queryFn: () => getJson<{ data: KeyInfo[] }>("keys") });
   const perKey = useQueries({
     queries: (keys.data?.data ?? []).map((k) => ({
@@ -130,6 +135,48 @@ export default function Overview() {
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {(keys.data?.data ?? []).map((k) => (
               <Gauge key={k.id} k={k} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section aria-label="Provider health">
+        <h2 className="mb-3 text-lg font-medium">
+          Provider health <span className="text-sm font-normal text-zinc-500">(last {health.data?.window_s ?? 60} s)</span>
+        </h2>
+        {health.error ? (
+          <p className="text-sm text-zinc-500">Health data unavailable.</p>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {(health.data?.data ?? []).map((p) => (
+              <div key={p.provider} className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">{p.provider}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${
+                      p.status === "degraded"
+                        ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+                        : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                    }`}
+                  >
+                    {p.status}
+                  </span>
+                </div>
+                <dl className="mt-2 grid grid-cols-3 gap-2 text-xs text-zinc-500 tabular-nums">
+                  <div>
+                    <dt>Attempts</dt>
+                    <dd className="text-sm text-zinc-900 dark:text-zinc-100">{p.attempts}</dd>
+                  </div>
+                  <div>
+                    <dt>Errors</dt>
+                    <dd className="text-sm text-zinc-900 dark:text-zinc-100">{(p.error_rate * 100).toFixed(0)}%</dd>
+                  </div>
+                  <div>
+                    <dt>p95</dt>
+                    <dd className="text-sm text-zinc-900 dark:text-zinc-100">{p.p95_ms == null ? "-" : `${p.p95_ms} ms`}</dd>
+                  </div>
+                </dl>
+              </div>
             ))}
           </div>
         )}

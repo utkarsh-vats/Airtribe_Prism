@@ -66,6 +66,7 @@ class RequestTrace:
     fallback: bool = False
     retries: int = 0
     route_reason: str | None = None
+    escalated: bool = False
     upstream_ms: int | None = None
 
 
@@ -91,6 +92,7 @@ class UsageEvent:
     error_type: str | None
     created_at: datetime
     provider_cost_usd: Decimal = Decimal(0)
+    escalated: bool = False
 
     def row(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -115,6 +117,7 @@ def build_event(trace: RequestTrace, status: str, error_type: str | None = None)
         fallback=trace.fallback,
         retries=trace.retries,
         route_reason=trace.route_reason,
+        escalated=trace.escalated,
         stream=trace.stream,
         latency_ms=int((time.perf_counter() - trace.started) * 1000),
         upstream_ms=trace.upstream_ms,

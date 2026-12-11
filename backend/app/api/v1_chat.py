@@ -83,6 +83,7 @@ async def chat_completions(body: ChatBody, request: Request) -> Response:
             "x-prism-provider": result.provider,
             "x-prism-cache": result.cache,
             **({"x-prism-route": result.route} if result.route else {}),
+            **({"x-prism-escalated": "true"} if result.escalated else {}),
             "x-prism-fallback": "true" if result.fallback else "false",
             "x-prism-cost-usd": format_usd(result.cost),
             "x-prism-request-id": result.request_id,

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { COOKIE, adminFetch } from "@/lib/api";
 
 // Allowlisted proxy: the browser never sees the JWT, and only these admin calls are reachable.
-const READ = new Set(["usage", "usage/daily", "keys", "logs", "cache/stats", "aliases"]);
+const READ = new Set(["usage", "usage/daily", "keys", "logs", "cache/stats", "aliases", "providers/health"]);
 const KEY_ID = /^keys\/[0-9a-f-]{36}$/i;
 
 type Ctx = { params: Promise<{ path: string[] }> };

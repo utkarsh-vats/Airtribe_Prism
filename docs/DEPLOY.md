@@ -1,6 +1,23 @@
 # Deploying Prism on the home server
 
-Backend only; the console deploys to Vercel separately.
+Backend only (sections 1-4); the console deploys to Vercel separately (section 5).
+
+Live environments: **dev** = https://api-prism-dev.obtuse.in (running, H2 done); **prod** = https://api-prism.obtuse.in.
+
+## 0. Per-environment layout on the home server
+
+Each environment is its own compose project with its own env file, kept outside the repo:
+
+- `/etc/prism/<env>.env` (e.g. `dev.env`, `prod.env`) holds every secret and setting; it is symlinked as `.env` in the checkout (`ln -s /etc/prism/dev.env .env`), so compose's `env_file` and variable interpolation both read it.
+- `COMPOSE_PROJECT_NAME=prism-<env>` is set per environment (in that env file), so containers, networks and volumes (`pgdata`, `models`) never collide between environments.
+- Host ports are configurable and bound to `127.0.0.1`: `PRISM_GATEWAY_PORT` (default 8080), `PRISM_PG_PORT` (5433), `PRISM_REDIS_PORT` (6379), `PRISM_ALPHA_PORT` (9001), `PRISM_BETA_PORT` (9002). Give each environment its own set so they can run side by side; the tunnel points at that environment's `PRISM_GATEWAY_PORT`.
+
+| Env | `COMPOSE_PROJECT_NAME` | `PRISM_GATEWAY_PORT` | `PRISM_PG_PORT` | `PRISM_REDIS_PORT` | `PRISM_ALPHA_PORT` / `PRISM_BETA_PORT` |
+|---|---|---|---|---|---|
+| dev | `prism-dev` | _fill in_ | _fill in_ | _fill in_ | _fill in_ |
+| prod | `prism-prod` | _fill in_ | _fill in_ | _fill in_ | _fill in_ |
+
+`CONSOLE_ORIGIN` in each env file must list the console origins for that environment (see section 5).
 
 ## 1. Stack
 
@@ -14,7 +31,7 @@ curl -s http://127.0.0.1:8080/health
 
 `gateway` runs `alembic upgrade head && python -m app.cli seed` (both idempotent) and then uvicorn. Compose overrides `DATABASE_URL` / `REDIS_URL` to the in-network service names; everything else comes from `.env` (never baked into the image).
 
-`.env` values that matter in production:
+`.env` (on the server, a symlink to `/etc/prism/<env>.env`) values that matter in production:
 
 | Variable | Notes |
 |---|---|
@@ -31,19 +48,22 @@ Ports are bound to `127.0.0.1` only; the tunnel is the public entry point.
 
 ## 2. Cloudflare Tunnel
 
-Ingress rule in `cloudflared`'s `config.yml`:
-
-```yaml
-ingress:
-  - hostname: api-prism.obtuse.in
-    service: http://localhost:8080      # or http://gateway:8080 if cloudflared runs in the compose network
-  - service: http_status:404
-```
+A dedicated tunnel named `prism` (separate from any other tunnel on the box) runs as a docker container with host networking, so it can reach the loopback-bound gateway ports. Its token lives in `/etc/prism/tunnel.env` (`TUNNEL_TOKEN=...`, mode 600):
 
 ```bash
-cloudflared tunnel route dns <tunnel-name> api-prism.obtuse.in
-cloudflared tunnel run <tunnel-name>
+docker run -d --name prism-tunnel --restart unless-stopped --network host   --env-file /etc/prism/tunnel.env   cloudflare/cloudflared:latest tunnel --no-autoupdate run
 ```
+
+Public hostnames are managed in the Cloudflare Zero Trust dashboard (Networks > Tunnels > `prism` > Public Hostname), one per environment:
+
+| Hostname | Service type | URL |
+|---|---|---|
+| `api-prism-dev.obtuse.in` | **HTTP** | `127.0.0.1:<dev PRISM_GATEWAY_PORT>` |
+| `api-prism.obtuse.in` | **HTTP** | `127.0.0.1:<prod PRISM_GATEWAY_PORT>` |
+
+**Gotcha:** the service type must be **HTTP** to `127.0.0.1:<port>`: not HTTPS (the gateway speaks plain HTTP; TLS terminates at Cloudflare) and not `localhost` (it can resolve to `::1`, where nothing listens, so the tunnel returns 502).
+
+`/admin/*` is reachable through the tunnel and protected only by the admin JWT. Putting Cloudflare Access in front of it is future work.
 
 ## 3. Verify streaming over the tunnel (H2)
 
@@ -63,3 +83,35 @@ Expect `data: {...}` lines appearing progressively and a final `data: [DONE]`. A
 - Logs: `docker compose logs -f gateway`
 - Update: `git pull && docker compose up -d --build gateway`
 - Reset the demo budget key: `docker compose exec gateway python -m app.cli reset-demo` (added in S19)
+- Public streaming evidence: `reports/streaming_public.txt`.
+
+## 5. Console on Vercel (F6 / H3)
+
+The console is a Next.js app in `console/`. Two env vars, both safe to be public-facing config:
+
+| Variable | Scope | Purpose |
+|---|---|---|
+| `PRISM_API_URL` | server only | admin proxy and login (`/api/admin/*`, `/api/auth/*`) call the backend with the admin JWT held in an httpOnly cookie |
+| `NEXT_PUBLIC_GATEWAY_URL` | browser (inlined at build) | the Playground calls the gateway directly with a virtual key |
+
+`NEXT_PUBLIC_GATEWAY_URL` is the only `NEXT_PUBLIC_*` variable and holds a public URL, no secret. Never add the admin password, JWT secret or any provider key to Vercel.
+
+Values:
+
+| Vercel environment | Branch | `PRISM_API_URL` and `NEXT_PUBLIC_GATEWAY_URL` |
+|---|---|---|
+| Production | `main` | `https://api-prism.obtuse.in` |
+| Preview | `dev` | `https://api-prism-dev.obtuse.in` |
+
+Steps:
+
+1. Vercel dashboard > Add New > Project > import the GitHub repo.
+2. Configure: **Root Directory = `console`**, **Framework Preset = Next.js** (build/install commands default), Production Branch = `main` (Settings > Git).
+3. Settings > Environment Variables: add both variables for **Production** = prod URL; add both for **Preview**, with *Git Branch* = `dev`, = dev URL. (Both must be set for each environment; `NEXT_PUBLIC_*` is baked in at build, so change = redeploy.)
+4. Deploy. Note the production URL (e.g. `https://<project>.vercel.app`) and the stable branch URL of the dev preview (`https://<project>-git-dev-<user>.vercel.app`).
+5. Add the origins to the backend env files, then recreate the gateway (`docker compose up -d gateway`; restart does not reload env):
+   - `/etc/prism/prod.env`: `CONSOLE_ORIGIN=https://<project>.vercel.app`
+   - `/etc/prism/dev.env`: `CONSOLE_ORIGIN=https://<project>-git-dev-<user>.vercel.app,http://localhost:3100`
+6. Verify: open the site, log in (admin), Overview loads; Playground > paste a virtual key > Load models > Send streams tokens.
+
+CORS only takes exact origins, so wildcard preview URLs (`<project>-<hash>-<user>.vercel.app`, one per commit) are **not** supported. Preview deployments only work from the stable branch URL above. Only the Playground needs CORS (the admin calls are server-side, same-origin to the console).

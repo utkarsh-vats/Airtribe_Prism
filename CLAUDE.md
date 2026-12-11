@@ -21,7 +21,7 @@ LLM gateway capstone. Spec: `docs/DESIGN.md` (numbered sections). Runbook: `loca
 - Money: `Decimal` only, round once (DESIGN §7). Never floats for money.
 - Providers only through `app/providers/` adapters; core code never hard-codes a provider URL or SDK.
 - Never use: aioredis, python-jose, passlib, psycopg2, requests (in async code). Add deps with `uv add`.
-- No secrets in code, logs or reports. New env vars → `.env.example`. Never print `.env` contents.
+- `.env` files are off-limits. Never open, read, cat, grep, source, parse or print any `.env*` file other than `.env.example` — not with any tool or command, not even to check a single value or whether key exists. If a step depends on a value in `.env`, stop and ask me to check it, telling me exactly which variable and what it should look like. New env vars go in `.env.example` with placeholder values only.
 - Raise `PrismError` subclasses; never forward upstream error bodies or keys.
 
 ## Tests

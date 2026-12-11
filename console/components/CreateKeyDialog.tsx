@@ -4,12 +4,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { usePlaygroundKey } from "@/components/PlaygroundKey";
+import { BTN, BTN_PRIMARY, FIELD, IconWarn, IconXCircle, useToast } from "@/components/ui";
 
 type Created = { id: string; team: string; key_prefix: string; key: string };
 
-const field = "w-full rounded-md border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700";
-const btn = "rounded-md border border-zinc-300 px-4 py-2 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900";
-const primary = "rounded-md bg-zinc-900 px-4 py-2 text-sm text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
+const field = FIELD;
+const btn = BTN;
+const primary = BTN_PRIMARY;
 
 function Modal({ title, onClose, children }: { title: string; onClose?: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -21,16 +22,16 @@ function Modal({ title, onClose, children }: { title: string; onClose?: () => vo
     return () => window.removeEventListener("keydown", h);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] p-4">
       <div
         ref={ref}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-full w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-xl outline-none dark:bg-zinc-900"
+        className="max-h-full w-full max-w-lg overflow-y-auto rounded-dialog border border-border bg-surface p-6 shadow-[var(--shadow)] outline-none"
       >
-        <h2 className="mb-4 text-lg font-semibold">{title}</h2>
+        <h2 className="mb-4 text-[16px] font-semibold">{title}</h2>
         {children}
       </div>
     </div>
@@ -40,21 +41,24 @@ function Modal({ title, onClose, children }: { title: string; onClose?: () => vo
 function RevealKey({ created, onDone }: { created: Created; onDone: () => void }) {
   const router = useRouter();
   const { setKey } = usePlaygroundKey();
+  const toast = useToast();
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
       await navigator.clipboard.writeText(created.key);
       setCopied(true);
+      toast("Key copied");
     } catch {
       setCopied(false); // clipboard blocked: the key is selectable below
     }
   }
   return (
     <Modal title={`Key created for ${created.team}`}>
-      <p role="alert" className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+      <p role="alert" className="banner-warn mb-3 flex items-start gap-2 rounded-input px-3 py-2 text-[13px]">
+        <IconWarn size={15} className="mt-0.5 shrink-0" />
         You won&apos;t see this again. Copy it now and store it somewhere safe.
       </p>
-      <code className="block break-all rounded-md border border-zinc-200 p-3 text-sm select-all dark:border-zinc-800">{created.key}</code>
+      <code className="block rounded-input border border-border-strong bg-bg p-3 font-mono text-[12.5px] break-all select-all">{created.key}</code>
       <div className="mt-4 flex flex-wrap gap-2">
         <button className={btn} onClick={copy}>
           {copied ? "Copied" : "Copy"}
@@ -135,18 +139,19 @@ export default function CreateKeyDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Create key" onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
-        <label className="block text-sm">
-          <span className="mb-1 block text-zinc-500">Team</span>
+        <label className="block text-[14px]">
+          <span className="mb-1.5 block text-[12.5px] font-medium">Team</span>
           <input className={field} value={team} onChange={(e) => setTeam(e.target.value)} autoComplete="off" required />
         </label>
         <fieldset className="text-sm">
-          <legend className="mb-1 text-zinc-500">Allowed model aliases</legend>
-          {aliases.isLoading && <p className="text-zinc-500">Loading...</p>}
-          {aliases.error && <p className="text-red-600">Could not load aliases: {aliases.error.message}</p>}
-          <div className="grid grid-cols-2 gap-1">
+          <legend className="mb-1.5 text-[12.5px] font-medium">Allowed model aliases</legend>
+          {aliases.isLoading && <p className="text-muted">Loading...</p>}
+          {aliases.error && <p className="text-danger">Could not load aliases: {aliases.error.message}</p>}
+          <div className="grid grid-cols-2 gap-1.5 font-mono text-[13px]">
             {(aliases.data ?? []).map((a) => (
               <label key={a} className="flex items-center gap-2">
                 <input
+                  className="accent-[var(--accent)]"
                   type="checkbox"
                   checked={allow.includes(a)}
                   onChange={(e) => setAllow((s) => (e.target.checked ? [...s, a] : s.filter((x) => x !== a)))}
@@ -157,26 +162,27 @@ export default function CreateKeyDialog({ onClose }: { onClose: () => void }) {
           </div>
         </fieldset>
         <div className="grid grid-cols-2 gap-4">
-          <label className="block text-sm">
-            <span className="mb-1 block text-zinc-500">Requests / minute</span>
+          <label className="block text-[14px]">
+            <span className="mb-1.5 block text-[12.5px] font-medium">Requests / minute</span>
             <input className={field} type="number" min={1} value={rpm} onChange={(e) => setRpm(e.target.value)} />
           </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-zinc-500">Monthly budget (USD)</span>
+          <label className="block text-[14px]">
+            <span className="mb-1.5 block text-[12.5px] font-medium">Monthly budget (USD)</span>
             <input className={field} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} />
           </label>
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={cache} onChange={(e) => setCache(e.target.checked)} /> Semantic cache enabled
+          <input className="accent-[var(--accent)]" type="checkbox" checked={cache} onChange={(e) => setCache(e.target.checked)} /> Semantic cache enabled
         </label>
         {cache && (
-          <label className="block text-sm">
-            <span className="mb-1 block text-zinc-500">Cache threshold (optional, 0 to 1)</span>
+          <label className="block text-[14px]">
+            <span className="mb-1.5 block text-[12.5px] font-medium">Cache threshold (optional, 0 to 1)</span>
             <input className={field} inputMode="decimal" value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="e.g. 0.92" />
           </label>
         )}
         {error && (
-          <p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+          <p role="alert" className="banner-bad flex items-start gap-2 rounded-input px-3 py-2 text-[13px]">
+            <IconXCircle size={15} className="mt-0.5 shrink-0" />
             {error}
           </p>
         )}

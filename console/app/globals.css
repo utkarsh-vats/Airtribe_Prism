@@ -1,26 +1,184 @@
 @import "tailwindcss";
 
+/* Prism console tokens, charcoal variant (local_docs/design). Dark is the default;
+   `.light` on <html> overrides the same names. --danger differs from the PDF on purpose
+   (#FF6B63 dark / #C3302A light, from the first design) for better contrast. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #0a0c0f;
+  --surface: #111418;
+  --surface-2: #171b21;
+  --border: #222830;
+  --border-strong: #2e3640;
+  --text: #faf8f1;
+  --muted: #a9bfc0;
+  --accent: #8ad6d1;
+  --accent-ink: #123458; /* text on accent */
+  --chart: #359fa0; /* chart bars */
+  --success: #85c79a;
+  --warning: #ff8c52;
+  --danger: #ff6b63;
+  --info: #a9b8ee;
+  --neutral: #b0bcc4;
+  --tint: 12%; /* badge + banner fill */
+  --scrim: rgba(0, 0, 0, 0.55);
+  --shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --radius-chip: 4px;
+  --radius-badge: 5px;
+  --radius: 6px; /* inputs, buttons */
+  --radius-card: 8px; /* cards, drawer */
+  --radius-dialog: 10px; /* login card */
+  color-scheme: dark;
+}
+
+:root.light {
+  --bg: #faf9f4;
+  --surface: #fffefb;
+  --surface-2: #f4f1e8;
+  --border: #e9e5d9;
+  --border-strong: #d6d0bf;
+  --text: #123458;
+  --muted: #4a6275;
+  --accent: #1f6e70;
+  --accent-ink: #fffefb;
+  --chart: #4e8d9c;
+  --success: #2a7046;
+  --warning: #a6491a;
+  --danger: #c3302a;
+  --info: #1d356d;
+  --neutral: #55606e;
+  --tint: 10%;
+  --scrim: rgba(18, 52, 88, 0.28);
+  --shadow: 0 16px 48px rgba(18, 52, 88, 0.14);
+  color-scheme: light;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-chart: var(--chart);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-neutral: var(--neutral);
+  --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
+  --radius-chip: 4px;
+  --radius-badge: 5px;
+  --radius-input: 6px;
+  --radius-card: 8px;
+  --radius-dialog: 10px;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Focus ring on every control */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Type helpers */
+.overline {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.num {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Badge fill, one per semantic colour */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-badge);
+  padding: 2px 6px;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.badge-ok {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) var(--tint), transparent);
+}
+.badge-hit {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) var(--tint), transparent);
+}
+.badge-warn {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) var(--tint), transparent);
+}
+.badge-bad {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) var(--tint), transparent);
+}
+.badge-neutral {
+  color: var(--neutral);
+  background: color-mix(in srgb, var(--neutral) var(--tint), transparent);
+}
+.banner-bad {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) var(--tint), transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+}
+.banner-warn {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) var(--tint), transparent);
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+}
+.banner-hit {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) var(--tint), transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.skeleton {
+  border-radius: var(--radius-chip);
+  background: var(--surface-2);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+  * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.toast {
+  animation: toast-in 0.18s ease-out;
 }

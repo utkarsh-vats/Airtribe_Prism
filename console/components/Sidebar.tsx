@@ -1,45 +1,45 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { IconGrid, IconList, IconLogo, IconTerminal } from "@/components/ui";
 
 const LINKS = [
-  { href: "/", label: "Overview" },
-  { href: "/logs", label: "Logs" },
-  { href: "/playground", label: "Playground" },
+  { href: "/", label: "Overview", Icon: IconGrid },
+  { href: "/logs", label: "Logs", Icon: IconList },
+  { href: "/playground", label: "Playground", Icon: IconTerminal },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const router = useRouter();
-
-  async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.replace("/login");
-    router.refresh();
-  }
-
   return (
-    <aside className="flex w-48 shrink-0 flex-col border-r border-zinc-200 p-4 dark:border-zinc-800">
-      <div className="mb-6 text-lg font-semibold">Prism</div>
-      <nav aria-label="Main" className="flex flex-1 flex-col gap-1 text-sm">
-        {LINKS.map((l) => (
-          <Link
-            key={l.href}
-            href={l.href}
-            aria-current={pathname === l.href ? "page" : undefined}
-            className={`rounded-md px-3 py-2 ${pathname === l.href ? "bg-zinc-100 font-medium dark:bg-zinc-800" : "hover:bg-zinc-50 dark:hover:bg-zinc-900"}`}
-          >
-            {l.label}
-          </Link>
-        ))}
+    <aside className="sticky top-0 flex h-screen w-[220px] shrink-0 flex-col border-r border-border bg-surface">
+      <div className="flex items-center gap-3 px-4 py-4 text-accent">
+        <IconLogo />
+        <div className="text-text">
+          <div className="text-[15px] leading-tight font-semibold">Prism</div>
+          <div className="text-[12px] text-muted">LLM gateway</div>
+        </div>
+      </div>
+      <nav aria-label="Main" className="flex flex-1 flex-col gap-1 px-2 pt-2">
+        {LINKS.map(({ href, label, Icon }) => {
+          const active = pathname === href;
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              className={`flex items-center gap-3 rounded-input px-3 py-2 text-[14px] ${
+                active ? "bg-surface-2 font-medium text-text" : "text-muted hover:bg-surface-2 hover:text-text"
+              }`}
+            >
+              <Icon className={active ? "text-accent" : ""} />
+              {label}
+            </Link>
+          );
+        })}
       </nav>
-      <button
-        onClick={logout}
-        className="rounded-md px-3 py-2 text-left text-sm text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-900"
-      >
-        Sign out
-      </button>
+      <div className="px-4 py-4 text-[12px] text-muted">Kulya by Obtuse Labs</div>
     </aside>
   );
 }

@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-
-const INPUT = "mt-1 w-full rounded-md border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700";
+import { ThemeToggle } from "@/components/PageHeader";
+import { BTN_PRIMARY, FIELD, IconLogo, IconXCircle } from "@/components/ui";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -30,32 +30,40 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
+    <main className="relative flex min-h-screen flex-col items-center justify-center px-4">
+      <div className="absolute top-4 right-6">
+        <ThemeToggle />
+      </div>
       <form
         onSubmit={onSubmit}
-        className="w-full max-w-sm space-y-4 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+        className="w-full max-w-[380px] rounded-dialog border border-border bg-surface p-8 shadow-[var(--shadow)]"
       >
-        <h1 className="text-xl font-semibold">Prism console</h1>
-        <label className="block text-sm">
+        <div className="mb-6 flex flex-col items-center gap-2 text-center">
+          <span className="text-accent">
+            <IconLogo size={32} />
+          </span>
+          <h1 className="text-[20px] font-semibold">Prism</h1>
+          <p className="text-[14px] text-muted">LLM gateway console</p>
+        </div>
+        <label className="mb-4 block text-[12.5px] font-medium">
           Username
-          <input name="username" autoComplete="username" required className={INPUT} />
+          <input name="username" autoComplete="username" required className={`${FIELD} mt-1.5`} />
         </label>
-        <label className="block text-sm">
+        <label className="mb-4 block text-[12.5px] font-medium">
           Password
-          <input name="password" type="password" autoComplete="current-password" required className={INPUT} />
+          <input name="password" type="password" autoComplete="current-password" required className={`${FIELD} mt-1.5`} />
         </label>
         {error && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="banner-bad mb-4 flex items-start gap-2 rounded-input px-3 py-2 text-[13px]">
+            <IconXCircle size={15} className="mt-0.5 shrink-0" />
             {error}
           </p>
         )}
-        <button
-          disabled={busy}
-          className="w-full rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
-        >
+        <button disabled={busy} className={`${BTN_PRIMARY} w-full py-2.5`}>
           {busy ? "Signing in..." : "Sign in"}
         </button>
       </form>
+      <p className="mt-6 text-[12px] text-muted">Kulya by Obtuse Labs · Admin console</p>
     </main>
   );
 }

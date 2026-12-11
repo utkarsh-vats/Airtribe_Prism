@@ -24,6 +24,7 @@ export type KeyInfo = {
   rpm: number;
   allowlist: string[];
   cache_enabled: boolean;
+  cache_threshold?: string | null;
 };
 
 export type ProviderHealth = {
@@ -50,6 +51,7 @@ export type LogRow = {
   fallback: boolean;
   retries: number;
   route_reason: string | null;
+  escalated?: boolean;
   stream: boolean;
   latency_ms: number | null;
   upstream_ms: number | null;

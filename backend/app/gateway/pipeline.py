@@ -257,11 +257,14 @@ class Pipeline:
         if refused and alias == FAST_ALIAS:
             second = await self._escalate(original, key, trace)
             if second is not None:
-                body, provider, fallback = second.response.body, second.target.provider, second.fallback
+                body, provider, fallback = (
+                    second.response.body,
+                    second.target.provider,
+                    second.fallback,
+                )
                 escalated = True
-        if refused:
-            slot = None  # never cache a refusal, nor the escalated answer under the fast alias
-        if not escalated:
+                route = SMART_ALIAS if route is not None else None
+        if not refused or escalated:  # never cache a refusal; the escalated answer is cached
             await self._store(alias, key, slot, body, provider)
         return PipelineResult(
             body,
@@ -288,11 +291,15 @@ class Pipeline:
             await self.budget.check(key.id, key.monthly_budget_usd)
             first = (trace.cost, trace.provider_cost, trace.prompt_tokens, trace.completion_tokens)
             first_target = (trace.provider, trace.model, trace.fallback, trace.retries)
+            first_ms = trace.upstream_ms or 0
+            t0 = time.perf_counter()
             try:
                 done = await self.executor.complete(self._chain(SMART_ALIAS), capped, trace)
             except PrismError:
                 trace.provider, trace.model, trace.fallback, trace.retries = first_target
                 raise
+            finally:
+                trace.upstream_ms = first_ms + int((time.perf_counter() - t0) * 1000)
         except PrismError:
             return None
         trace.provider, trace.model = done.target.provider, done.target.model
@@ -304,7 +311,11 @@ class Pipeline:
         trace.prompt_tokens += first[2]
         trace.completion_tokens += first[3]
         trace.escalated = True
-        trace.route_reason = ESCALATION_REASON
+        trace.route_reason = (
+            f"{trace.route_reason} → {ESCALATION_REASON}"
+            if trace.route_reason
+            else ESCALATION_REASON
+        )
         await self.budget.settle(key.id, billed)
         return done
 

@@ -15,6 +15,6 @@ ESCALATION_REASON = "escalated: refusal"
 def is_refusal(body: dict[str, Any]) -> bool:
     try:
         content = body["choices"][0]["message"].get("content")
-    except (KeyError, IndexError, TypeError, AttributeError):
+    except KeyError, IndexError, TypeError, AttributeError:
         return False
     return isinstance(content, str) and bool(_REFUSAL.match(content))

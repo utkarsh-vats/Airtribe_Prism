@@ -239,3 +239,74 @@ async def test_multimodal_message_passes_through_and_skips_cache(
     assert len(alpha.calls) == 2  # same text, different image: never served from cache
     plain = await ask(c, prompt)
     assert plain.headers["x-prism-cache"] == "miss"  # nothing was stored for the image requests
+
+
+REFUSAL = "I'm sorry, but I can't help with that."
+
+
+async def test_refusal_is_not_cached(env: tuple[httpx.AsyncClient, FakeAdapter]) -> None:
+    c, alpha = env
+    alpha.queue(FakeAdapter.ok(REFUSAL), FakeAdapter.ok("an answer"))
+    first = await ask(c, "How do I reset my password?")  # KEY_A: smart not allowed, no escalation
+    second = await ask(c, "How do I reset my password?")
+    assert first.json()["choices"][0]["message"]["content"] == REFUSAL
+    assert second.headers["x-prism-cache"] == "miss"
+    assert second.json()["choices"][0]["message"]["content"] == "an answer"
+
+
+async def test_escalated_answer_is_cached(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine
+) -> None:
+    c, alpha = env
+    raw = "prism-sk-test-cache-esc"
+    async with engine.begin() as conn:
+        await conn.execute(
+            virtual_keys.insert().values(
+                id=new_id(),
+                key_hash=hash_key(raw),
+                key_prefix=raw[:12],
+                team="esc",
+                monthly_budget_usd=Decimal(5),
+                rpm=600,
+                allowlist=["fast", "smart"],
+                cache_enabled=True,
+                cache_threshold=Decimal("0.9"),
+                status="active",
+            )
+        )
+    alpha.queue(FakeAdapter.ok(REFUSAL), FakeAdapter.ok("the smart answer"))
+    first = await ask(c, "How do I reset my password?", key=raw)
+    assert first.headers["x-prism-escalated"] == "true"
+    again = await ask(c, "What are the steps to reset my password?", key=raw)
+    assert again.headers["x-prism-cache"] == "hit"
+    assert again.json()["choices"][0]["message"]["content"] == "the smart answer"
+    assert len(alpha.calls) == 2
+
+
+async def test_purge_refusals_deletes_only_refusals(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine
+) -> None:
+    from app.cli import purge_refusals
+
+    c, alpha = env
+    alpha.queue(FakeAdapter.ok("fine"))
+    await ask(c, "Compare TCP and UDP")
+    service = CacheService(engine)
+    async with engine.connect() as conn:
+        key_id = (await conn.execute(text("SELECT id FROM virtual_keys LIMIT 1"))).scalar_one()
+    await service.store(
+        key_id,
+        "fast",
+        "s",
+        "g",
+        vec(1, 1),
+        "old",
+        {"role": "assistant", "content": REFUSAL},
+        "m",
+        "alpha",
+    )
+    assert await purge_refusals(engine) == 1
+    assert await purge_refusals(engine) == 0
+    async with engine.connect() as conn:
+        left = (await conn.execute(text("SELECT count(*) FROM cache_entries"))).scalar_one()
+    assert left == 1

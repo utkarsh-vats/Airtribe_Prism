@@ -126,7 +126,9 @@ async def test_patch_unknown_key_is_404_and_requires_admin(client: httpx.AsyncCl
 
 
 async def test_concurrent_duplicate_team_one_201_one_409(client: httpx.AsyncClient) -> None:
-    rs = await asyncio.gather(*(client.post("/admin/keys", json=_body(team="race")) for _ in range(2)))
+    rs = await asyncio.gather(
+        *(client.post("/admin/keys", json=_body(team="race")) for _ in range(2))
+    )
     assert sorted(r.status_code for r in rs) == [201, 409]
 
 

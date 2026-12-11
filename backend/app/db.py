@@ -67,6 +67,7 @@ request_logs = Table(
     Column("fallback", Boolean, nullable=False, server_default="false"),
     Column("retries", Integer, nullable=False, server_default="0"),
     Column("route_reason", Text),
+    Column("escalated", Boolean, nullable=False, server_default="false"),
     Column("stream", Boolean, nullable=False, server_default="false"),
     Column("latency_ms", Integer, nullable=False),
     Column("upstream_ms", Integer),

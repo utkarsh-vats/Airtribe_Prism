@@ -72,6 +72,14 @@ class PricingConfig(_Strict):
         return self.provider_markup_pct.get(provider, self.default_markup_pct)
 
 
+class DegradationConfig(_Strict):
+    """Thresholds for the display-only provider health view (window in seconds)."""
+
+    window_s: int = 60
+    error_rate: float = 0.5
+    p95_ms: int = 5000
+
+
 class GatewayConfig(_Strict):
     providers: list[ProviderConfig]
     model_aliases: dict[str, AliasConfig]
@@ -79,6 +87,7 @@ class GatewayConfig(_Strict):
     failover_deadline_s: float
     limits: LimitsConfig
     pricing: PricingConfig = PricingConfig()
+    degradation: DegradationConfig = DegradationConfig()
     # team name (or "*" for all keys) -> cosine threshold; beats the key's seeded value (S14).
     cache_threshold_overrides: dict[str, float] = {}
 

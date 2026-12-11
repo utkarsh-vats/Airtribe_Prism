@@ -26,6 +26,14 @@ export type KeyInfo = {
   cache_enabled: boolean;
 };
 
+export type ProviderHealth = {
+  provider: string;
+  attempts: number;
+  error_rate: number;
+  p95_ms: number | null;
+  status: "healthy" | "degraded";
+};
+
 export type LogRow = {
   id: string;
   key_id: string | null;

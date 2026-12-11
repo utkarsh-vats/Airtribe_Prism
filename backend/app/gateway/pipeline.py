@@ -16,10 +16,12 @@ from app.cache.guard import (
 )
 from app.cache.service import CacheHit, CacheService
 from app.config import GatewayConfig
-from app.errors import InvalidRequestError, NotFoundError
+from app.errors import InvalidRequestError, NotFoundError, PrismError
 from app.gateway.auth import VirtualKey
 from app.gateway.budget import BudgetTracker
+from app.gateway.escalation import ESCALATION_REASON, FAST_ALIAS, SMART_ALIAS, is_refusal
 from app.gateway.executor import Executor, Target
+from app.gateway.health import ProviderHealth
 from app.gateway.streaming import CachedStream, Relay
 from app.metering.events import RequestTrace
 from app.metering.pricing import Price, price_for
@@ -40,6 +42,7 @@ class PipelineResult:
     request_id: str
     cache: str = "miss"
     route: str | None = None
+    escalated: bool = False
 
 
 @dataclass
@@ -77,12 +80,14 @@ class Pipeline:
         cache: CacheService | None = None,
         embedder: Embedder | None = None,
         classifier: Classifier | None = None,
+        health: ProviderHealth | None = None,
     ) -> None:
         self.cfg = cfg
         self.prices = prices
         self.providers = providers
         self.budget = budget
-        self.executor = executor or Executor(cfg, providers)
+        self.executor = executor or Executor(cfg, providers, health=health)
+        self.health = health
         self.cache = cache
         self.embedder = embedder
         self.classifier = classifier
@@ -219,6 +224,7 @@ class Pipeline:
         self, alias: str, req: ChatRequest, key: VirtualKey, trace: RequestTrace
     ) -> PipelineResult:
         alias, route = await self._resolve(alias, req, trace)
+        original = req
         req = self._cap(alias, req)
         chain = self._chain(alias)
         slot = await self._slot(req, key)
@@ -245,16 +251,62 @@ class Pipeline:
         trace.fallback, trace.retries = done.fallback, done.retries
         trace.cost = self._cost(done.target.model, done.response.usage, trace)
         await self.budget.settle(key.id, trace.cost)
-        await self._store(alias, key, slot, done.response.body, done.target.provider)
+        body, provider, fallback = done.response.body, done.target.provider, done.fallback
+        escalated = False
+        refused = is_refusal(body)
+        if refused and alias == FAST_ALIAS:
+            second = await self._escalate(original, key, trace)
+            if second is not None:
+                body, provider, fallback = second.response.body, second.target.provider, second.fallback
+                escalated = True
+        if refused:
+            slot = None  # never cache a refusal, nor the escalated answer under the fast alias
+        if not escalated:
+            await self._store(alias, key, slot, body, provider)
         return PipelineResult(
-            done.response.body,
-            done.target.provider,
+            body,
+            provider,
             trace.cost,
-            done.fallback,
+            fallback,
             trace.request_id,
             "miss",
             route,
+            escalated,
         )
+
+    async def _escalate(self, req: ChatRequest, key: VirtualKey, trace: RequestTrace) -> Any:
+        """Retry a refused fast-chain request once on the smart chain (non-stream only).
+
+        Returns the second Completed, or None when escalation is not allowed (smart not in the
+        allowlist or not configured, budget exhausted, ceiling exceeded, or smart failed): the
+        caller then returns the original refusal unchanged. Both attempts are billed.
+        """
+        if SMART_ALIAS not in key.allowlist or SMART_ALIAS not in self.cfg.model_aliases:
+            return None
+        try:
+            capped = self._cap(SMART_ALIAS, req)
+            await self.budget.check(key.id, key.monthly_budget_usd)
+            first = (trace.cost, trace.provider_cost, trace.prompt_tokens, trace.completion_tokens)
+            first_target = (trace.provider, trace.model, trace.fallback, trace.retries)
+            try:
+                done = await self.executor.complete(self._chain(SMART_ALIAS), capped, trace)
+            except PrismError:
+                trace.provider, trace.model, trace.fallback, trace.retries = first_target
+                raise
+        except PrismError:
+            return None
+        trace.provider, trace.model = done.target.provider, done.target.model
+        trace.fallback, trace.retries = done.fallback, done.retries
+        trace.provider_cost, trace.prompt_tokens, trace.completion_tokens = Decimal(0), 0, 0
+        billed = self._cost(done.target.model, done.response.usage, trace)  # attempt 2 only
+        trace.cost = first[0] + billed
+        trace.provider_cost = first[1] + trace.provider_cost
+        trace.prompt_tokens += first[2]
+        trace.completion_tokens += first[3]
+        trace.escalated = True
+        trace.route_reason = ESCALATION_REASON
+        await self.budget.settle(key.id, billed)
+        return done
 
     async def stream(
         self,

@@ -14,8 +14,8 @@ Each environment is its own compose project with its own env file, kept outside 
 
 | Env | `COMPOSE_PROJECT_NAME` | `PRISM_GATEWAY_PORT` | `PRISM_PG_PORT` | `PRISM_REDIS_PORT` | `PRISM_ALPHA_PORT` / `PRISM_BETA_PORT` |
 |---|---|---|---|---|---|
-| dev | `prism-dev` | _fill in_ | _fill in_ | _fill in_ | _fill in_ |
-| prod | `prism-prod` | _fill in_ | _fill in_ | _fill in_ | _fill in_ |
+| dev | `prism-dev` | 8081 | 5434 | 6390 | 9101 / 9102 |
+| prod (planned; verify free with `ss -ltn`) | `prism-prod` | 8080 | 5435 | 6391 | 9201 / 9202 |
 
 `CONSOLE_ORIGIN` in each env file must list the console origins for that environment (see section 5).
 

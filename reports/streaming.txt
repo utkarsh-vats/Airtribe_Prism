@@ -1,15 +1,30 @@
-# streaming (S12) 2026-12-09T07:41:53Z — arrival times of the first 5 SSE chunks (warm run)
-headers after 19 ms; status 200
+POST http://127.0.0.1:8080/v1/chat/completions model=fast -> HTTP 200
   x-prism-provider: alpha
   x-prism-cache: miss
   x-prism-fallback: false
-  x-prism-request-id: 01a259c0-6fce-748c-bbf3-d4a7213c4d00
-  cache-control: no-cache
-  x-accel-buffering: no
-  x-prism-cost-usd: None
-chunk 1: t=   18.8 ms  gap=  18.8 ms
-chunk 2: t=   18.8 ms  gap=   0.0 ms
-chunk 3: t=   37.9 ms  gap=  19.1 ms
-chunk 4: t=   58.9 ms  gap=  21.0 ms
-chunk 5: t=   79.0 ms  gap=  20.1 ms
-total chunks incl. [DONE]: 20; last line: data: [DONE]
+  x-prism-request-id: 01a263fe-0ffa-77eb-a962-3d03debc8b91
+       ms   gap_ms  line
+    133.3    133.3  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    133.4      0.1  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    152.5     19.1  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    172.8     20.3  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    193.3     20.5  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    213.4     20.0  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    234.5     21.1  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    254.7     20.2  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    274.7     20.0  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    295.1     20.3  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    315.6     20.5  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    336.3     20.7  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    356.5     20.2  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    376.7     20.2  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    397.1     20.4  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    417.6     20.5  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    438.5     20.9  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    462.5     24.0  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    483.5     21.0  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    505.6     22.1  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    526.6     21.0  data: {"id":"chatcmpl-4f23bb3c5f834a11a6dad26c","object":"chat.complet
+    526.7      0.1  data: [DONE]
+
+chunks=22 first_chunk_ms=133.3 median_gap_ms=20.4 max_gap_ms=24.0 total_ms=526.7

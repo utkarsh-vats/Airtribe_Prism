@@ -21,6 +21,7 @@ from app.errors import install_error_handlers
 from app.gateway.auth import Authenticator
 from app.gateway.bodylimit import BodyLimitMiddleware
 from app.gateway.budget import BudgetTracker
+from app.gateway.health import ProviderHealth
 from app.gateway.pipeline import Pipeline
 from app.gateway.ratelimit import RateLimiter
 from app.metering.pricing import load_prices
@@ -46,6 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = make_engine(settings.database_url)
         redis = Redis.from_url(settings.redis_url)
         app.state.engine = engine
+        app.state.redis = redis
         app.state.admin = AdminAuth.from_settings(settings)
         app.state.auth = Authenticator(engine, redis)
         app.state.limiter = RateLimiter(redis)
@@ -67,6 +69,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             cache=app.state.cache,
             embedder=embedder,
             classifier=await _build_router(embedder),
+            health=ProviderHealth(app.state.redis, cfg.degradation)
+            if hasattr(app.state, "redis")
+            else None,
         )
     try:
         yield
@@ -92,6 +97,7 @@ EXPOSED_HEADERS = [
     "x-prism-cost-usd",
     "x-prism-request-id",
     "x-prism-route",
+    "x-prism-escalated",
     "retry-after",
 ]
 

@@ -25,6 +25,7 @@ export type KeyInfo = {
   allowlist: string[];
   cache_enabled: boolean;
   cache_threshold?: string | null;
+  cache_threshold_effective?: string;
 };
 
 export type ProviderHealth = {

@@ -223,3 +223,27 @@ async def test_keys_listing_has_no_hashes_and_month_spend(client: httpx.AsyncCli
     assert (k["team"], k["allowlist"], k["monthly_budget_usd"]) == ("search", ["fast"], "5")
     assert k["spent_month_usd"] == "0.00135"  # this month's usage_daily only
     assert k["remaining_usd"] == "4.99865"
+
+
+async def test_keys_listing_reports_effective_cache_threshold(client: httpx.AsyncClient) -> None:
+    from types import SimpleNamespace
+
+    h = await _auth(client)
+    app = client._transport.app  # type: ignore[attr-defined]
+    (k,) = (await client.get("/admin/keys", headers=h)).json()["data"]
+    assert k["cache_threshold"] is None and k["cache_threshold_effective"] == "0.920"  # default
+    async with app.state.engine.begin() as conn:
+        await conn.execute(text("UPDATE virtual_keys SET cache_threshold = 0.9"))
+    (k,) = (await client.get("/admin/keys", headers=h)).json()["data"]
+    assert k["cache_threshold"] == "0.900" and k["cache_threshold_effective"] == "0.900"
+    limits = SimpleNamespace(max_body_bytes=1_000_000)
+    app.state.pipeline = SimpleNamespace(
+        cfg=SimpleNamespace(cache_threshold_overrides={"*": 0.859}, limits=limits)
+    )
+    (k,) = (await client.get("/admin/keys", headers=h)).json()["data"]
+    assert k["cache_threshold"] == "0.900" and k["cache_threshold_effective"] == "0.859"
+    app.state.pipeline = SimpleNamespace(
+        cfg=SimpleNamespace(cache_threshold_overrides={"search": 0.5}, limits=limits)
+    )
+    (k,) = (await client.get("/admin/keys", headers=h)).json()["data"]
+    assert k["cache_threshold_effective"] == "0.500"

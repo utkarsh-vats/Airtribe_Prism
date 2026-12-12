@@ -11,6 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.api.admin_auth import AdminAuth, require_admin
+from app.cache.guard import effective_threshold
 from app.db import virtual_keys
 from app.errors import (
     ConflictError,
@@ -20,6 +21,7 @@ from app.errors import (
 )
 from app.gateway.auth import Authenticator, hash_key
 from app.gateway.budget import BudgetTracker
+from app.gateway.pipeline import DEFAULT_THRESHOLD
 from app.ids import new_id
 from app.metering import queries
 from app.money import format_usd, round_usd
@@ -93,7 +95,11 @@ async def logs(
 async def keys(request: Request) -> dict[str, Any]:
     budget: BudgetTracker = request.app.state.budget
     out = []
+    pipeline = getattr(request.app.state, "pipeline", None)
+    overrides = pipeline.cfg.cache_threshold_overrides if pipeline is not None else {}
     for k in await queries.list_virtual_keys(request.app.state.engine):
+        own = float(k["cache_threshold"]) if k["cache_threshold"] is not None else DEFAULT_THRESHOLD
+        effective = effective_threshold(k["team"], own, overrides)
         spent = await budget.spent(k["id"])
         monthly = round_usd(k["monthly_budget_usd"])
         out.append(
@@ -112,6 +118,8 @@ async def keys(request: Request) -> dict[str, Any]:
                 "cache_threshold": None
                 if k["cache_threshold"] is None
                 else str(k["cache_threshold"]),
+                # What the gateway applies: the gateway.json override if present, else the key's own.
+                "cache_threshold_effective": f"{effective:.3f}",
             }
         )
     return {"data": out}

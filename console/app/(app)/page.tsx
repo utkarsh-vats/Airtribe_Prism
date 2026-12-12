@@ -429,9 +429,28 @@ export default function Overview() {
                       <td className="px-3 py-3 text-right font-mono tabular-nums">{k.rpm}</td>
                       <td className="px-3 py-3 font-mono text-[12.5px] whitespace-nowrap">
                         {k.cache_enabled ? (
-                          <span>
+                          <span
+                            title={
+                              k.cache_threshold_effective != null &&
+                              Number(k.cache_threshold_effective) !== Number(k.cache_threshold ?? 0.92)
+                                ? `global override (key's own: ${Number(k.cache_threshold ?? 0.92).toFixed(2)})`
+                                : undefined
+                            }
+                          >
                             <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-success" />
-                            on{k.cache_threshold ? ` · ${Number(k.cache_threshold).toFixed(2)}` : ""}
+                            on
+                            {k.cache_threshold_effective != null
+                              ? ` · ${Number(k.cache_threshold_effective).toFixed(2)}`
+                              : k.cache_threshold
+                                ? ` · ${Number(k.cache_threshold).toFixed(2)}`
+                                : ""}
+                            {k.cache_threshold_effective != null &&
+                              Number(k.cache_threshold_effective) !== Number(k.cache_threshold ?? 0.92) && (
+                                <span className="ml-1 text-muted">
+                                  <span aria-hidden="true">*</span>
+                                  <span className="sr-only">(global override)</span>
+                                </span>
+                              )}
                           </span>
                         ) : (
                           <span className="text-muted">

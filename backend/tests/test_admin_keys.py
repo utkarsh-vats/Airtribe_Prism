@@ -39,7 +39,11 @@ async def client(engine: AsyncEngine, redis: Redis) -> AsyncIterator[httpx.Async
     app.state.auth = Authenticator(engine, redis)
     app.state.budget = BudgetTracker(redis, engine)
     app.state.pipeline = SimpleNamespace(
-        cfg=SimpleNamespace(model_aliases=ALIASES, limits=SimpleNamespace(max_body_bytes=1_000_000))
+        cfg=SimpleNamespace(
+            model_aliases=ALIASES,
+            cache_threshold_overrides={},
+            limits=SimpleNamespace(max_body_bytes=1_000_000),
+        )
     )
     app.state.admin = AdminAuth("admin", PasswordHash.recommended().hash(PASSWORD), SECRET)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:

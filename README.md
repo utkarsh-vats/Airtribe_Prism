@@ -197,7 +197,7 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 - **`/admin` is protected by JWT only** (reachable through the tunnel); Cloudflare Access would add a second layer.
 - Fallback chain `openrouter → gemini direct (only if the key is set) → mock alpha-small`: when the free mock serves, the tenant is still billed list price of the serving model.
 - A hard crash loses up to 250 ms of log rows (the budget counters in Redis are unaffected).
-- The console was checked through the API, builds and lint; the visual check is manual (see Screenshots).
+- The console is covered by lint, build and API checks, not automated UI tests (see Screenshots for the manual view).
 - Other known gaps: a 413 emits no usage event; `reset-demo` keeps `request_logs`; `upstream_ms` for a stream is time to first chunk.
 
 ## Future work
@@ -212,11 +212,23 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 
 ## Screenshots
 
-_(to be added)_
+**Overview**: usage, budget gauges, provider health.
+![Overview](docs/screenshots/overview.png)
 
-| Overview (usage, gauges, provider health) | Logs | Playground (streaming, headers) |
-|---|---|---|
-| ![overview](docs/img/overview.png) | ![logs](docs/img/logs.png) | ![playground](docs/img/playground.png) |
+**Keys**: create, disable, limits and budgets.
+![Keys](docs/screenshots/keys.png)
+
+**Logs**: recent requests with filters.
+![Logs](docs/screenshots/logs.png)
+
+**Playground**: streaming with the `x-prism-*` response headers.
+![Playground](docs/screenshots/playground.png)
+
+**Playground, request sent**: response and headers after a send.
+![Playground request sent](docs/screenshots/playground_request_sent.png)
+
+**Playground, provider failover**: a request served by the fallback provider.
+![Playground provider failover](docs/screenshots/playground_provider_failover.png)
 
 ## Notes on Kulya
 

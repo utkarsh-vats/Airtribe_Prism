@@ -227,6 +227,12 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 **Playground, request sent**: response and headers after a send.
 ![Playground request sent](docs/screenshots/playground_request_sent.png)
 
+**Playground, cache hit**: a repeated prompt served from the semantic cache.
+![Playground cache hit](docs/screenshots/playground_cache_hit_response.png)
+
+**Playground, non-streaming**: the same request with streaming off.
+![Playground non-streaming response](docs/screenshots/playground_off_stream_response.png)
+
 **Playground, provider failover**: a request served by the fallback provider.
 ![Playground provider failover](docs/screenshots/playground_provider_failover.png)
 

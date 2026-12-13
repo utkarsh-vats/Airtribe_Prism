@@ -5,7 +5,7 @@ An LLM gateway: one OpenAI-compatible endpoint in front of several providers, wi
 - **Console:** https://prism.obtuse.in (admin login; the Playground takes a virtual key you type)
 - **API:** https://api-prism.obtuse.in (`/health`, `/v1/chat/completions`, `/v1/models`, `/admin/*`). Dev environment: https://api-prism-dev.obtuse.in. No keys are published here; create one in the console (Overview, Create key).
 
-Documents: [`docs/DESIGN.md`](docs/DESIGN.md) (the design, numbered sections) · [`docs/DEPLOY.md`](docs/DEPLOY.md) (home server, tunnel, Vercel) · [`docs/demo-script.md`](docs/demo-script.md) (the demo, with commands) · [`reports/verification.md`](reports/verification.md) (generated evidence) · [`docs/one-pager.md`](docs/one-pager.md).
+Documents: [`docs/DESIGN.md`](docs/DESIGN.md) (the design, numbered sections) · [`docs/DEPLOY.md`](docs/DEPLOY.md) (home server, tunnel, Vercel) · [`docs/demo-script.md`](docs/demo-script.md) (the demo, with commands) · [`reports/verification.md`](reports/verification.md) (generated evidence) · [`docs/one-pager.md`](docs/one-pager.md) · [demo video](docs/demo/demo.mp4) (about 8 min, captioned and narrated).
 
 ## Quickstart (mocks, no API keys)
 
@@ -197,7 +197,7 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 - **`/admin` is protected by JWT only** (reachable through the tunnel); Cloudflare Access would add a second layer.
 - Fallback chain `openrouter → gemini direct (only if the key is set) → mock alpha-small`: when the free mock serves, the tenant is still billed list price of the serving model.
 - A hard crash loses up to 250 ms of log rows (the budget counters in Redis are unaffected).
-- The console was checked through the API, builds and lint; the visual check is manual (see Screenshots).
+- The console is covered by lint, build and API checks, not automated UI tests (see Screenshots for the manual view).
 - Other known gaps: a 413 emits no usage event; `reset-demo` keeps `request_logs`; `upstream_ms` for a stream is time to first chunk.
 
 ## Future work
@@ -210,13 +210,35 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 - Redis Streams + a separate usage worker; log partitioning; Prometheus/OpenTelemetry.
 - Escalation for streams (buffer the first tokens), paced SSE cache replay, per-key cache TTL.
 
+## Demo video
+
+[`docs/demo/demo.mp4`](docs/demo/demo.mp4) (about 8 minutes, captions and offline neural voice-over (Piper, en_US-lessac-medium)) walks through the brief against the local stack: health, the console, the Playground (miss, streaming, cache hit, paraphrase), `auto` routing, escalation, budget and rate limits, failover, logs, key management, the verification numbers, and the deployed console and API. The commands behind it are in [`docs/demo-script.md`](docs/demo-script.md).
+
 ## Screenshots
 
-_(to be added)_
+**Overview**: usage, budget gauges, provider health.
+![Overview](docs/screenshots/overview.png)
 
-| Overview (usage, gauges, provider health) | Logs | Playground (streaming, headers) |
-|---|---|---|
-| ![overview](docs/img/overview.png) | ![logs](docs/img/logs.png) | ![playground](docs/img/playground.png) |
+**Keys**: create, disable, limits and budgets.
+![Keys](docs/screenshots/keys.png)
+
+**Logs**: recent requests with filters.
+![Logs](docs/screenshots/logs.png)
+
+**Playground**: streaming with the `x-prism-*` response headers.
+![Playground](docs/screenshots/playground.png)
+
+**Playground, request sent**: response and headers after a send.
+![Playground request sent](docs/screenshots/playground_request_sent.png)
+
+**Playground, cache hit**: a repeated prompt served from the semantic cache.
+![Playground cache hit](docs/screenshots/playground_cache_hit_response.png)
+
+**Playground, non-streaming**: the same request with streaming off.
+![Playground non-streaming response](docs/screenshots/playground_off_stream_response.png)
+
+**Playground, provider failover**: a request served by the fallback provider.
+![Playground provider failover](docs/screenshots/playground_provider_failover.png)
 
 ## Notes on Kulya
 

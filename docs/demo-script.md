@@ -1,5 +1,7 @@
 # Demo script
 
+A recorded walkthrough is at [`demo/demo.mp4`](demo/demo.mp4).
+
 The brief's 10-step demo flow, run against production (`https://api-prism.obtuse.in`, console `https://prism.obtuse.in`). No key appears in this file: export them first.
 
 ```bash

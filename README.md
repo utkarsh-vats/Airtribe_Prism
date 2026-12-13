@@ -5,7 +5,7 @@ An LLM gateway: one OpenAI-compatible endpoint in front of several providers, wi
 - **Console:** https://prism.obtuse.in (admin login; the Playground takes a virtual key you type)
 - **API:** https://api-prism.obtuse.in (`/health`, `/v1/chat/completions`, `/v1/models`, `/admin/*`). Dev environment: https://api-prism-dev.obtuse.in. No keys are published here; create one in the console (Overview, Create key).
 
-Documents: [`docs/DESIGN.md`](docs/DESIGN.md) (the design, numbered sections) · [`docs/DEPLOY.md`](docs/DEPLOY.md) (home server, tunnel, Vercel) · [`docs/demo-script.md`](docs/demo-script.md) (the demo, with commands) · [`reports/verification.md`](reports/verification.md) (generated evidence) · [`docs/one-pager.md`](docs/one-pager.md).
+Documents: [`docs/DESIGN.md`](docs/DESIGN.md) (the design, numbered sections) · [`docs/DEPLOY.md`](docs/DEPLOY.md) (home server, tunnel, Vercel) · [`docs/demo-script.md`](docs/demo-script.md) (the demo, with commands) · [`reports/verification.md`](reports/verification.md) (generated evidence) · [`docs/one-pager.md`](docs/one-pager.md) · [demo video](docs/demo/demo.mp4) (about 8 min, captioned and narrated).
 
 ## Quickstart (mocks, no API keys)
 
@@ -209,6 +209,10 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 - Health-driven routing (weighted / least-latency), Anthropic protocol translation.
 - Redis Streams + a separate usage worker; log partitioning; Prometheus/OpenTelemetry.
 - Escalation for streams (buffer the first tokens), paced SSE cache replay, per-key cache TTL.
+
+## Demo video
+
+[`docs/demo/demo.mp4`](docs/demo/demo.mp4) (about 8 minutes, captions and offline neural voice-over (Piper, en_US-lessac-medium)) walks through the brief against the local stack: health, the console, the Playground (miss, streaming, cache hit, paraphrase), `auto` routing, escalation, budget and rate limits, failover, logs, key management, the verification numbers, and the deployed console and API. The commands behind it are in [`docs/demo-script.md`](docs/demo-script.md).
 
 ## Screenshots
 

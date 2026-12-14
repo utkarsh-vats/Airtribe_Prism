@@ -162,7 +162,7 @@ Error kinds from adapters: `DOWN` (503, connection refused, 404 model) · `RATE_
 
 ## §9 Streaming
 
-- Upstream request adds `stream_options: {"include_usage": true}`. If the client did not itself ask for `include_usage`, the usage-only chunk (empty `choices` + `usage`) is read for billing but not forwarded.
+- Upstream request adds `stream_options: {"include_usage": true}`. If the client did not itself ask for `include_usage`, the usage-only chunk (empty `choices` + `usage`) is read for billing but not forwarded. `include_usage` must be a real boolean and `stream_options` an object, otherwise `400 invalid_request_error` before any cache lookup or upstream call.
 - Executor opens the stream and waits for the **first chunk** (within `first_byte`) before committing response headers, so failover is possible only until then and headers (`provider`, `cache`, `fallback`, `request-id`) are final.
 - Chunks are forwarded unchanged as they arrive (async generator). Idle timeout between chunks = `idle`.
 - Mid-stream upstream failure → emit `data: {"error": {...upstream_error...}}` then `data: [DONE]`, close; status `stream_aborted`; no splicing.

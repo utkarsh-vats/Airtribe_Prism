@@ -474,3 +474,19 @@ async def test_streaming_hit_with_empty_text_has_no_content_chunks() -> None:
     hit = CacheHit({"role": "assistant", "content": ""}, "alpha-small", "alpha")
     chunks = Pipeline._hit_chunks(hit, RequestTrace("fast", True))
     assert [c["choices"][0]["delta"] for c in chunks] == [{"role": "assistant", "content": ""}, {}]
+
+
+@pytest.mark.parametrize("bad", ["false", "true", 1, 0, [], "yes"])
+async def test_include_usage_must_be_boolean(
+    env: tuple[httpx.AsyncClient, FakeAdapter], bad: object
+) -> None:
+    c, alpha = env
+    resp = await ask(c, PROMPT, stream=True, stream_options={"include_usage": bad})
+    assert resp.status_code == 400 and resp.json()["error"]["type"] == "invalid_request_error"
+    assert alpha.calls == []  # rejected before any upstream call
+
+
+async def test_stream_options_must_be_object(env: tuple[httpx.AsyncClient, FakeAdapter]) -> None:
+    c, alpha = env
+    resp = await ask(c, PROMPT, stream=True, stream_options="include_usage")
+    assert resp.status_code == 400 and alpha.calls == []

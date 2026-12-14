@@ -127,6 +127,19 @@ class Pipeline:
             return req
         return replace(req, extra={**req.extra, "max_tokens": ceiling})  # null counts as absent
 
+    @staticmethod
+    def _wants_usage(req: ChatRequest) -> bool:
+        """stream_options.include_usage; anything but a real boolean is a 400, like max_tokens."""
+        options = req.extra.get("stream_options")
+        if options is None:
+            return False
+        if not isinstance(options, dict):
+            raise InvalidRequestError("stream_options must be an object")
+        value = options.get("include_usage")
+        if value is not None and not isinstance(value, bool):
+            raise InvalidRequestError("stream_options.include_usage must be a boolean")
+        return value is True
+
     async def _slot(self, req: ChatRequest, key: VirtualKey) -> _Slot | None:
         if self.cache is None or self.embedder is None or not is_cacheable(req, key.cache_enabled):
             return None
@@ -344,10 +357,9 @@ class Pipeline:
         """`finish(status, error_type)` enqueues the usage event once the stream has ended."""
         alias, route = await self._resolve(alias, req, trace)
         req = self._cap(alias, req)
+        wants_usage = self._wants_usage(req)  # validate before any lookup or upstream call
         chain = self._chain(alias)
         slot = await self._slot(req, key)
-        options = req.extra.get("stream_options")
-        wants_usage = isinstance(options, dict) and bool(options.get("include_usage"))
         hit = await self._lookup(alias, key, slot)
         if hit is not None:
             self._mark_hit(hit, trace)

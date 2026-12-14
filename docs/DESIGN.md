@@ -20,7 +20,7 @@ Sections are numbered so prompts can say "read DESIGN.md §6 only".
 - Provider health: per-provider error rate and p95 over a 60 s window, `GET /admin/providers/health`, console panel. Display only; routing does not use it.
 - Admin JWT login · Playground page · multi-origin CORS (`CONSOLE_ORIGIN` is a comma-separated list, no wildcard).
 
-**Cut (document as future work):** key rotation · tokens-per-minute limits · per-IP auth-failure limits · concurrent-stream cap · guardrails · health-driven routing (least-latency / weighted) · protocol translation · anomaly alerts · organizations · Prometheus/OpenTelemetry · log partitioning · Redis Streams worker · paced cache replay · cache population on streamed misses · escalation of streams.
+**Cut (document as future work):** key rotation · tokens-per-minute limits · per-IP auth-failure limits · concurrent-stream cap · guardrails · health-driven routing (least-latency / weighted) · protocol translation · anomaly alerts · organizations · Prometheus/OpenTelemetry · log partitioning · Redis Streams worker · paced cache replay · escalation of streams.
 
 ## §2 Stack
 
@@ -162,7 +162,7 @@ Error kinds from adapters: `DOWN` (503, connection refused, 404 model) · `RATE_
 
 ## §9 Streaming
 
-- Upstream request adds `stream_options: {"include_usage": true}`.
+- Upstream request adds `stream_options: {"include_usage": true}`. If the client did not itself ask for `include_usage`, the usage-only chunk (empty `choices` + `usage`) is read for billing but not forwarded.
 - Executor opens the stream and waits for the **first chunk** (within `first_byte`) before committing response headers, so failover is possible only until then and headers (`provider`, `cache`, `fallback`, `request-id`) are final.
 - Chunks are forwarded unchanged as they arrive (async generator). Idle timeout between chunks = `idle`.
 - Mid-stream upstream failure → emit `data: {"error": {...upstream_error...}}` then `data: [DONE]`, close; status `stream_aborted`; no splicing.
@@ -176,7 +176,7 @@ Error kinds from adapters: `DOWN` (503, connection refused, 404 model) · `RATE_
 - **Lookup scope (all in SQL `WHERE`):** `key_id`, resolved `alias`, `sys_hash` (sha256 of system messages + all earlier turns), `guard_hash`, `expires_at > now()`; then `ORDER BY embedding <=> :q LIMIT 1`; hit iff `1 - distance ≥ threshold` (key's).
 - **Identifier guard:** tokens in the last user message that contain a digit (`\b\w*\d\w*\b`, incl. `#123`, hex salts) + quoted strings, lower-cased, sorted, de-duplicated, sha256. Different IDs ⇒ different guard ⇒ no hit.
 - **Embedding:** last user message, fastembed in a threadpool; computed once per request and shared with the router. Embed failure/timeout (50 ms budget after warm-up) ⇒ skip cache.
-- **Store:** only 200, non-empty, non-refusal responses (an escalated answer is stored; streamed misses are not); TTL 24 h; `response` = assistant message + `served_by`.
+- **Store:** only 200, non-empty, non-refusal responses (an escalated answer is stored). Streamed misses are stored too, through the same store path, scoping and query embedding: the relay buffers choice 0's content and, only after the client has received the final `[DONE]`, stores the assembled reply if `finish_reason == "stop"`, no tool-call deltas, one choice and it is not a refusal. An aborted stream, a client disconnect or any other finish reason never stores. The store runs after the last byte, so it cannot delay or break the response (failure → `cache_store_failed` logged); TTL 24 h; `response` = assistant message + `served_by`.
 - **Serve hit:** OpenAI-shaped body with `usage` all zeros; headers `x-prism-cache: hit`, `x-prism-provider: <served_by>`, `x-prism-fallback: false`, `x-prism-cost-usd: 0`. Streaming hit = one content chunk + final chunk + `[DONE]`.
 - **Threshold calibration:** `cli measure-cache` prints cosine scores for a1/a2, b1/b2, a1/a3, a1/unrelated. If seed thresholds (0.92/0.85) don't separate them, pick a better embedding model or adjust thresholds — record the numbers in the README.
 

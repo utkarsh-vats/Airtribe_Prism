@@ -28,7 +28,12 @@ from app.settings import get_settings
 from tests.test_config import DATA, PRICES
 
 KEY = "sk-stream-test"
-BODY = {"model": "fast", "stream": True, "messages": [{"role": "user", "content": "hi"}]}
+BODY = {
+    "model": "fast",
+    "stream": True,
+    "stream_options": {"include_usage": True},
+    "messages": [{"role": "user", "content": "hi"}],
+}
 KEY_ID = new_id()
 
 
@@ -129,8 +134,23 @@ async def test_chunks_forwarded_in_order_with_headers(env: Env) -> None:
     assert lines[-1] == "[DONE]"
     assert [json.loads(x) for x in lines[:-1]] == [c.data for c in _chunks()]
     assert (
-        env.alpha.calls[0].extra == {"max_tokens": 2048}  # defaulted to the fast ceiling
+        env.alpha.calls[0].extra
+        == {"max_tokens": 2048, "stream_options": {"include_usage": True}}  # fast ceiling default
     )  # stream flag is the adapter's job, not passed through twice
+
+
+async def test_default_request_forwards_content_without_usage_chunk(env: Env) -> None:
+    env.alpha.set_stream(_chunks())
+    body = {k: v for k, v in BODY.items() if k != "stream_options"}
+    r = await env.client.post("/v1/chat/completions", json=body)
+    await asyncio.gather(*streaming._background)
+    lines = _data_lines(r.text)
+    assert lines[-1] == "[DONE]"
+    assert [json.loads(x) for x in lines[:-1]] == [
+        c.data for c in _chunks()[:2]
+    ]  # content verbatim
+    assert "usage" not in r.text
+    assert await env.spent_nano() == 495_000  # stripped from the client, still billed
 
 
 async def test_usage_settled_and_logged(env: Env) -> None:

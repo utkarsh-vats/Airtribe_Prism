@@ -1,3 +1,4 @@
+import asyncio
 import json
 import math
 from collections.abc import AsyncIterator
@@ -14,14 +15,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.cache.service import CacheService
 from app.config import load_config
 from app.db import EMBEDDING_DIM, virtual_keys
-from app.gateway.auth import Authenticator, hash_key
+from app.gateway import streaming
+from app.gateway.auth import Authenticator, VirtualKey, hash_key
 from app.gateway.budget import BudgetTracker
 from app.gateway.pipeline import Pipeline
 from app.gateway.ratelimit import RateLimiter
 from app.ids import new_id
 from app.main import create_app
+from app.metering.events import RequestTrace
 from app.metering.pricing import load_prices
 from app.metering.usage_writer import UsageWriter
+from app.providers.base import ChatChunk, ChatRequest, ErrorKind, ProviderError, Usage
 from app.providers.fake import FakeAdapter
 from app.settings import get_settings
 from tests.test_config import DATA, PRICES
@@ -310,3 +314,125 @@ async def test_purge_refusals_deletes_only_refusals(
     async with engine.connect() as conn:
         left = (await conn.execute(text("SELECT count(*) FROM cache_entries"))).scalar_one()
     assert left == 1
+
+
+# --- streamed misses are cached -------------------------------------------------------------
+
+PROMPT = "How do I reset my password?"
+PARAPHRASE = "What are the steps to reset my password?"
+
+
+def _stream_chunks(
+    text: str = "Use the reset link.", finish: str | None = "stop", delta_extra: dict | None = None
+) -> list[ChatChunk]:
+    chunks = [
+        ChatChunk({"model": "alpha-small", "choices": [{"index": 0, "delta": {"content": part}}]})
+        for part in (text[:5], text[5:])
+    ]
+    if delta_extra is not None:
+        chunks.insert(1, ChatChunk({"choices": [{"index": 0, "delta": delta_extra}]}))
+    if finish is not None:
+        chunks.append(ChatChunk({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]}))
+    usage = {"prompt_tokens": 10, "completion_tokens": 5}
+    chunks.append(ChatChunk({"choices": [], "usage": usage}, Usage(10, 5)))
+    return chunks
+
+
+async def _settle() -> None:
+    await asyncio.gather(*streaming._background)
+
+
+async def _entries(engine: AsyncEngine) -> int:
+    async with engine.connect() as conn:
+        return (await conn.execute(text("SELECT count(*) FROM cache_entries"))).scalar_one()
+
+
+async def test_streamed_miss_then_non_stream_hit(
+    env: tuple[httpx.AsyncClient, FakeAdapter],
+) -> None:
+    c, alpha = env
+    alpha.set_stream(_stream_chunks())
+    first = await ask(c, PROMPT, stream=True)
+    await _settle()
+    assert first.headers["x-prism-cache"] == "miss"
+    hit = await ask(c, PARAPHRASE)
+    assert hit.headers["x-prism-cache"] == "hit"
+    assert hit.json()["choices"][0]["message"]["content"] == "Use the reset link."
+    assert len(alpha.calls) == 1
+
+
+async def test_streamed_miss_then_streamed_hit(env: tuple[httpx.AsyncClient, FakeAdapter]) -> None:
+    c, alpha = env
+    alpha.set_stream(_stream_chunks())
+    await ask(c, PROMPT, stream=True)
+    await _settle()
+    hit = await ask(c, PARAPHRASE, stream=True)
+    assert hit.headers["x-prism-cache"] == "hit"
+    assert "Use the reset link." in hit.text and len(alpha.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("chunks", "abort"),
+    [
+        (_stream_chunks(finish="length"), None),
+        (_stream_chunks(finish=None), None),
+        (_stream_chunks(finish="tool_calls"), None),
+        (_stream_chunks(delta_extra={"tool_calls": [{"index": 0}]}), None),
+        (_stream_chunks("I'm sorry, but I can't help with that."), None),
+        (_stream_chunks()[:3], ProviderError(ErrorKind.TIMEOUT, None, "idle")),
+    ],
+    ids=["length", "no-finish", "tool_calls-finish", "tool-delta", "refusal", "aborted"],
+)
+async def test_streamed_miss_not_stored(
+    env: tuple[httpx.AsyncClient, FakeAdapter],
+    engine: AsyncEngine,
+    chunks: list[ChatChunk],
+    abort: ProviderError | None,
+) -> None:
+    c, alpha = env
+    alpha.set_stream(chunks, abort_with=abort)
+    await ask(c, PROMPT, stream=True)
+    await _settle()
+    assert await _entries(engine) == 0
+
+
+async def test_client_disconnect_never_stores(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine
+) -> None:
+    c, alpha = env
+    alpha.set_stream(_stream_chunks())
+    pipeline: Pipeline = c._transport.app.state.pipeline  # type: ignore[attr-defined]
+    async with engine.connect() as conn:
+        key_id = (
+            await conn.execute(text("SELECT id FROM virtual_keys WHERE team = 'a'"))
+        ).scalar_one()
+    key = VirtualKey(
+        id=key_id,
+        team="a",
+        monthly_budget_usd=Decimal(5),
+        rpm=600,
+        tpm=None,
+        allowlist=("fast",),
+        cache_enabled=True,
+        cache_threshold=Decimal("0.9"),
+        status="active",
+    )
+    req = ChatRequest("fast", [{"role": "user", "content": PROMPT}], {"stream": True})
+    plan = await pipeline.stream("fast", req, key, RequestTrace("fast", True), lambda s, e: None)
+    gen = plan.body.__aiter__()
+    for _ in range(4):  # content, content, finish=stop, [DONE]: the client leaves at the very end
+        await gen.__anext__()
+    await gen.aclose()  # the client went away before receiving the end of the stream
+    await _settle()
+    assert await _entries(engine) == 0
+
+
+async def test_usage_chunk_stripped_unless_requested(
+    env: tuple[httpx.AsyncClient, FakeAdapter],
+) -> None:
+    c, alpha = env
+    alpha.set_stream(_stream_chunks())
+    plain = await ask(c, "Compare TCP and UDP", stream=True)
+    asked = await ask(c, PROMPT, stream=True, stream_options={"include_usage": True})
+    assert "prompt_tokens" not in plain.text and '"usage"' not in plain.text
+    assert '"prompt_tokens":10' in asked.text

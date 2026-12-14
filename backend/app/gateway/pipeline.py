@@ -22,7 +22,7 @@ from app.gateway.budget import BudgetTracker
 from app.gateway.escalation import ESCALATION_REASON, FAST_ALIAS, SMART_ALIAS, is_refusal
 from app.gateway.executor import Executor, Target
 from app.gateway.health import ProviderHealth
-from app.gateway.streaming import CachedStream, Relay
+from app.gateway.streaming import CachedStream, Relay, StreamTally
 from app.metering.events import RequestTrace
 from app.metering.pricing import Price, price_for
 from app.money import billed_usd
@@ -331,7 +331,8 @@ class Pipeline:
         alias, route = await self._resolve(alias, req, trace)
         req = self._cap(alias, req)
         chain = self._chain(alias)
-        hit = await self._lookup(alias, key, await self._slot(req, key))
+        slot = await self._slot(req, key)
+        hit = await self._lookup(alias, key, slot)
         if hit is not None:
             self._mark_hit(hit, trace)
             body = CachedStream(self._hit_chunks(hit, trace), lambda: finish("cache_hit", None))
@@ -346,18 +347,25 @@ class Pipeline:
         trace.provider, trace.model = opened.target.provider, opened.target.model
         trace.fallback, trace.retries = opened.fallback, opened.retries
 
+        tally = StreamTally()
+        options = req.extra.get("stream_options")
+        wants_usage = isinstance(options, dict) and bool(options.get("include_usage"))
+
         async def finalize(status: str, error_type: str | None, usage: Usage | None) -> None:
             try:
                 trace.cost = self._cost(opened.target.model, usage, trace)
                 await self.budget.settle(key.id, trace.cost)
             finally:
                 finish(status, error_type)  # the usage event is never lost
+            body = tally.body(alias)
+            if status == "ok" and tally.storable and not is_refusal(body):
+                await self._store(alias, key, slot, body, opened.target.provider)
 
         return StreamPlan(
             opened.target.provider,
             opened.fallback,
             trace.request_id,
-            Relay(opened, finalize),
+            Relay(opened, finalize, tally, wants_usage),
             "miss",
             route,
         )

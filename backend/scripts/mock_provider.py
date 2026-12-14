@@ -159,7 +159,8 @@ class Handler(BaseHTTPRequestHandler):
         created = int(time.time())
 
         if payload.get("stream"):
-            return self._stream(completion_id, created, model, reply, usage)
+            include_usage = bool((payload.get("stream_options") or {}).get("include_usage"))
+            return self._stream(completion_id, created, model, reply, usage, include_usage)
 
         self._send_json(200, {
             "id": completion_id,
@@ -174,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
             "usage": usage,
         })
 
-    def _stream(self, completion_id, created, model, reply, usage):
+    def _stream(self, completion_id, created, model, reply, usage, include_usage=False):
         # HTTP/1.0 + connection close, so no chunked encoding needed
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -200,7 +201,12 @@ class Handler(BaseHTTPRequestHandler):
             for word in reply.split(" "):
                 chunk({"content": word + " "})
                 time.sleep(0.02)  # visible token-by-token pacing
-            chunk({}, finish_reason="stop", with_usage=True)
+            chunk({}, finish_reason="stop", with_usage=not include_usage)
+            if include_usage:  # OpenAI shape: a final usage-only chunk with empty choices
+                data = {"id": completion_id, "object": "chat.completion.chunk",
+                        "created": created, "model": model, "choices": [], "usage": usage}
+                self.wfile.write(f"data: {json.dumps(data)}\n\n".encode())
+                self.wfile.flush()
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):

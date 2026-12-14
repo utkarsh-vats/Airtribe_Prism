@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
@@ -33,6 +34,61 @@ def encode(data: dict[str, Any]) -> bytes:
     return b"data: " + json.dumps(data, separators=(",", ":")).encode() + b"\n\n"
 
 
+@dataclass
+class StreamTally:
+    """What a relayed stream said, for rebuilding a cacheable response from choice 0.
+
+    `delivered` is set only once the client has received the final [DONE]; a disconnect or an
+    abort leaves it False, so a partial answer is never mistaken for a complete one.
+    """
+
+    parts: list[str] = field(default_factory=list)
+    model: str | None = None
+    finish_reason: str | None = None
+    unsafe: bool = False  # tool/function-call deltas or more than one choice
+    delivered: bool = False
+
+    def add(self, data: dict[str, Any]) -> None:
+        self.model = self.model or data.get("model")
+        choices = data.get("choices")
+        for choice in choices if isinstance(choices, list) else []:
+            if not isinstance(choice, dict):
+                continue
+            if choice.get("index", 0) != 0:
+                self.unsafe = True
+                continue
+            delta = choice.get("delta")
+            if not isinstance(delta, dict):
+                self.unsafe = True
+                continue
+            if delta.get("tool_calls") or delta.get("function_call"):
+                self.unsafe = True
+            if isinstance(delta.get("content"), str):
+                self.parts.append(delta["content"])
+            self.finish_reason = choice.get("finish_reason") or self.finish_reason
+
+    @property
+    def text(self) -> str:
+        return "".join(self.parts)
+
+    @property
+    def storable(self) -> bool:
+        return self.delivered and not self.unsafe and self.finish_reason == "stop"
+
+    def body(self, fallback_model: str) -> dict[str, Any]:
+        """A non-stream-shaped response, so the stream and non-stream paths share one store."""
+        message = {"role": "assistant", "content": self.text}
+        return {
+            "object": "chat.completion",
+            "model": self.model or fallback_model,
+            "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+        }
+
+
+def _usage_only(data: dict[str, Any]) -> bool:
+    return data.get("choices") == [] and data.get("usage") is not None
+
+
 class Relay:
     """Relays upstream chunks; `close()` is idempotent and runs `finalize` exactly once.
 
@@ -41,9 +97,17 @@ class Relay:
     iterating, e.g. a client that leaves while headers are being sent.
     """
 
-    def __init__(self, opened: OpenedStream, finalize: Finalize) -> None:
+    def __init__(
+        self,
+        opened: OpenedStream,
+        finalize: Finalize,
+        tally: StreamTally | None = None,
+        forward_usage: bool = True,
+    ) -> None:
         self._opened = opened
         self._finalize = finalize
+        self._tally = tally or StreamTally()
+        self._forward_usage = forward_usage  # False: drop the usage-only chunk we asked for
         self._usage = opened.first.usage
         self._status = "client_disconnected"
         self._error_type: str | None = None
@@ -54,12 +118,15 @@ class Relay:
 
     async def _run(self) -> AsyncIterator[bytes]:
         try:
-            yield encode(self._opened.first.data)
+            if self._forward(self._opened.first.data):
+                yield encode(self._opened.first.data)
             async for chunk in self._opened.chunks:
                 self._usage = chunk.usage or self._usage
-                yield encode(chunk.data)
+                if self._forward(chunk.data):
+                    yield encode(chunk.data)
             self._status = "ok"
             yield DONE
+            self._tally.delivered = True  # not reached if the client left at the last chunk
         except ProviderError:
             self._abort()
             yield encode(_ERROR)
@@ -71,6 +138,10 @@ class Relay:
             yield DONE
         finally:
             self.close()
+
+    def _forward(self, data: dict[str, Any]) -> bool:
+        self._tally.add(data)
+        return self._forward_usage or not _usage_only(data)
 
     def _abort(self) -> None:
         self._status, self._error_type = "stream_aborted", "upstream_error"

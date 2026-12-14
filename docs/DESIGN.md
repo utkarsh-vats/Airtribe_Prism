@@ -122,7 +122,7 @@ model_prices    model text · input_per_1m numeric(20,9) · output_per_1m numeri
 request_logs    id uuid PK (v7) · key_id uuid NULL (no FK) · key_fingerprint text NULL (first 12 of sha256 of presented key)
                 requested_model text · resolved_provider text null · resolved_model text null · status text
                 prompt_tokens int · completion_tokens int · cost_usd numeric(20,9) (BILLED) · provider_cost_usd numeric(20,9) · cache text ('hit'|'miss'|'bypass')
-                fallback bool · retries int · route_reason text null · escalated bool · stream bool · latency_ms int · upstream_ms int null
+                fallback bool · retries int · route_reason text null · escalated bool · stream bool · latency_ms int · upstream_ms int null · ttft_ms int null
                 error_type text null · created_at timestamptz
                 INDEX (key_id, created_at DESC) · INDEX (created_at DESC)
 usage_daily     key_id uuid · day date · model text ('-' for rejections/hits) · requests int · prompt_tokens bigint
@@ -133,7 +133,7 @@ cache_entries   id uuid PK (v7) · key_id uuid · alias text · sys_hash char(64
                 HNSW (embedding vector_cosine_ops) · INDEX (key_id, alias, sys_hash, guard_hash)
 ```
 Statuses: `ok, cache_hit, rejected_auth, rejected_allowlist, rejected_rate_limit, rejected_budget, rejected_invalid, not_found, upstream_error, stream_aborted, client_disconnected`.
-Migrations: 0001 schema · 0002 `provider_cost_usd` (backfilled = `cost_usd`) · 0003 `UNIQUE(team)` · 0004 `request_logs.escalated`. Raw keys and prompt bodies are never logged (`prompt_text` exists only in the tenant's own cache row).
+Migrations: 0001 schema · 0002 `provider_cost_usd` (backfilled = `cost_usd`) · 0003 `UNIQUE(team)` · 0004 `request_logs.escalated` · 0005 `request_logs.ttft_ms` + `INDEX (resolved_model, created_at DESC)` for per-model latency percentiles. `latency_ms` runs from request receipt (`perf_counter`) to the full response sent (stream: after the last chunk); `ttft_ms` is streams only (NULL otherwise, and for streams that end before any text content), measured to the moment the first non-empty `delta.content` chunk is handed to the client (replayed cache hits included). Raw keys and prompt bodies are never logged (`prompt_text` exists only in the tenant's own cache row).
 
 ## §7 Money and budgets
 

@@ -44,6 +44,7 @@ What it does:
 | Streaming | SSE pass-through, usage read from the final chunk, cost settled after the stream. |
 | Cache | Per-key semantic cache (pgvector, `bge-small-en-v1.5`), identifier guard, system-prompt scoping, per-key on/off and threshold. |
 | `auto` | kNN over the same embedding + regex signals; no second LLM call. |
+| Latency | Every usage event records `latency_ms`; streams also record `ttft_ms` (first content chunk), cache hits included. Indexed by `(resolved_model, created_at)` for percentile queries. |
 | Escalation | A refusing `fast` reply is retried on `smart`, both attempts billed. |
 | Money | `Decimal`, rounded once, Redis counters in integer nano-USD; billed = provider cost + margin. |
 | Console | Next.js: Overview (usage, budget gauges, spend by day, provider health, create/disable key), Logs, Playground. |
@@ -198,7 +199,7 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 - Fallback chain `openrouter → gemini direct (only if the key is set) → mock alpha-small`: when the free mock serves, the tenant is still billed list price of the serving model.
 - A hard crash loses up to 250 ms of log rows (the budget counters in Redis are unaffected).
 - The console is covered by lint, build and API checks, not automated UI tests (see Screenshots for the manual view).
-- Other known gaps: a 413 emits no usage event; `reset-demo` keeps `request_logs`; `upstream_ms` for a stream is time to first chunk.
+- Other known gaps: a 413 emits no usage event; `reset-demo` keeps `request_logs`; `upstream_ms` for a stream is time to first chunk; `ttft_ms` counts text content only (a tool-call-only stream has none) and is stamped when the gateway emits the chunk; no latency-percentile view yet, only the stored data.
 
 ## Future work
 

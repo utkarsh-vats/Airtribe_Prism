@@ -168,7 +168,7 @@ class Relay:
 
 
 class CachedStream:
-    """A cache hit as a stream: one content chunk, a final chunk, [DONE]. Costs nothing."""
+    """A cache hit as a stream: pre-built replay chunks (role, word groups, stop), [DONE]. Free."""
 
     def __init__(self, chunks: list[dict[str, Any]], finish: Callable[[], None]) -> None:
         self._chunks = chunks

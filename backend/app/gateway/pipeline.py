@@ -1,3 +1,4 @@
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -31,6 +32,8 @@ from app.router.classify import Classifier
 
 log = structlog.get_logger()
 DEFAULT_THRESHOLD = 0.92
+REPLAY_WORDS = 4  # words per replayed chunk on a streamed cache hit
+_WORD = re.compile(r"\s*\S+\s*|\s+")  # splits on whitespace only, so chunks join back exactly
 
 
 @dataclass(frozen=True)
@@ -181,18 +184,29 @@ class Pipeline:
         }
 
     @staticmethod
-    def _hit_chunks(hit: CacheHit, trace: RequestTrace) -> list[dict[str, Any]]:
+    def _hit_chunks(
+        hit: CacheHit, trace: RequestTrace, include_usage: bool = False
+    ) -> list[dict[str, Any]]:
+        """Replay cached text as SSE chunks: role, word groups, stop, optional zero usage."""
         base = {
             "id": f"chatcmpl-{trace.request_id}",
             "object": "chat.completion.chunk",
             "created": int(time.time()),
             "model": hit.model,
         }
-        delta = {"role": "assistant", "content": hit.message.get("content", "")}
-        return [
-            {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-            {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
-        ]
+
+        def chunk(delta: dict[str, Any], finish: str | None = None) -> dict[str, Any]:
+            return {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
+        words = _WORD.findall(hit.message.get("content") or "")  # whitespace stays attached
+        groups = ["".join(words[i : i + REPLAY_WORDS]) for i in range(0, len(words), REPLAY_WORDS)]
+        chunks = [chunk({"role": "assistant", "content": ""})]
+        chunks += [chunk({"content": g}) for g in groups]
+        chunks.append(chunk({}, "stop"))
+        if include_usage:
+            zeros = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+            chunks.append({**base, "choices": [], "usage": zeros})
+        return chunks
 
     @staticmethod
     def _mark_hit(hit: CacheHit, trace: RequestTrace) -> None:
@@ -332,10 +346,13 @@ class Pipeline:
         req = self._cap(alias, req)
         chain = self._chain(alias)
         slot = await self._slot(req, key)
+        options = req.extra.get("stream_options")
+        wants_usage = isinstance(options, dict) and bool(options.get("include_usage"))
         hit = await self._lookup(alias, key, slot)
         if hit is not None:
             self._mark_hit(hit, trace)
-            body = CachedStream(self._hit_chunks(hit, trace), lambda: finish("cache_hit", None))
+            chunks = self._hit_chunks(hit, trace, wants_usage)
+            body = CachedStream(chunks, lambda: finish("cache_hit", None))
             return StreamPlan(hit.served_by, False, trace.request_id, body, "hit", route)
         await self.budget.check(key.id, key.monthly_budget_usd)
         trace.cache = "miss"
@@ -348,8 +365,6 @@ class Pipeline:
         trace.fallback, trace.retries = opened.fallback, opened.retries
 
         tally = StreamTally()
-        options = req.extra.get("stream_options")
-        wants_usage = isinstance(options, dict) and bool(options.get("include_usage"))
 
         async def finalize(status: str, error_type: str | None, usage: Usage | None) -> None:
             try:

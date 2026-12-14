@@ -12,7 +12,7 @@ from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.cache.service import CacheService
+from app.cache.service import CacheHit, CacheService
 from app.config import load_config
 from app.db import EMBEDDING_DIM, virtual_keys
 from app.gateway import streaming
@@ -31,6 +31,10 @@ from app.settings import get_settings
 from tests.test_config import DATA, PRICES
 
 KEY_A, KEY_B = "prism-sk-test-cache-a", "prism-sk-test-cache-b"
+
+
+PROMPT = "How do I reset my password?"
+PARAPHRASE = "What are the steps to reset my password?"
 
 
 def vec(x: float, y: float = 0.0) -> list[float]:
@@ -173,20 +177,51 @@ async def test_expired_entry_misses(
     assert await service.lookup(*args, now=later) is None
 
 
-async def test_streaming_hit_is_one_chunk_then_done(
+LONG = "  Step one: open settings.\nStep two:   click reset, then follow the emailed link.  "
+
+
+def _sse(resp: httpx.Response) -> tuple[list[dict], str]:
+    lines = [ln for ln in resp.text.split("\n\n") if ln]
+    return [json.loads(ln[6:]) for ln in lines[:-1]], lines[-1]
+
+
+async def test_streaming_hit_replays_word_groups(
     env: tuple[httpx.AsyncClient, FakeAdapter],
 ) -> None:
     c, alpha = env
-    alpha.queue(FakeAdapter.ok())
-    await ask(c, "How do I reset my password?")
-    resp = await ask(c, "What are the steps to reset my password?", stream=True)
-    assert resp.headers["x-prism-cache"] == "hit"
-    lines = [ln for ln in resp.text.split("\n\n") if ln]
-    assert lines[-1] == "data: [DONE]"
-    chunks = [json.loads(ln[6:]) for ln in lines[:-1]]
-    assert len(chunks) == 2
-    assert chunks[0]["choices"][0]["delta"]["content"]
-    assert chunks[1]["choices"][0]["finish_reason"] == "stop"
+    alpha.queue(FakeAdapter.ok(LONG, prompt=10, completion=5))
+    first = await ask(c, PROMPT)
+    resp = await ask(c, PARAPHRASE, stream=True)
+    assert resp.headers["x-prism-cache"] == "hit" and resp.headers["x-prism-fallback"] == "false"
+    assert resp.headers["x-prism-provider"] == first.headers["x-prism-provider"]
+    chunks, done = _sse(resp)
+    assert done == "data: [DONE]"
+    deltas = [ch["choices"][0]["delta"] for ch in chunks]
+    assert deltas[0] == {"role": "assistant", "content": ""}
+    assert deltas[-1] == {} and chunks[-1]["choices"][0]["finish_reason"] == "stop"
+    body = deltas[1:-1]
+    assert all(set(d) == {"content"} for d in body)
+    sizes = [len(d["content"].split()) for d in body]
+    assert sizes == [4, 4, 4, 1]  # 13 words in groups of 4
+    assert "".join(d["content"] for d in body) == LONG  # joins back exactly
+    assert all(ch["choices"][0]["finish_reason"] is None for ch in chunks[:-1])
+    assert len({(ch["id"], ch["created"], ch["model"]) for ch in chunks}) == 1
+    assert all("usage" not in ch for ch in chunks)  # not asked for
+
+
+async def test_streaming_hit_usage_chunk_only_when_requested(
+    env: tuple[httpx.AsyncClient, FakeAdapter],
+) -> None:
+    c, alpha = env
+    alpha.queue(FakeAdapter.ok(LONG))
+    await ask(c, PROMPT)
+    resp = await ask(c, PARAPHRASE, stream=True, stream_options={"include_usage": True})
+    chunks, done = _sse(resp)
+    assert done == "data: [DONE]" and resp.headers["x-prism-cache"] == "hit"
+    assert chunks[-2]["choices"][0]["finish_reason"] == "stop"
+    assert chunks[-1]["choices"] == []
+    assert chunks[-1]["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    assert sum("usage" in ch for ch in chunks) == 1
 
 
 async def test_cache_hit_served_when_budget_is_exhausted(
@@ -318,9 +353,6 @@ async def test_purge_refusals_deletes_only_refusals(
 
 # --- streamed misses are cached -------------------------------------------------------------
 
-PROMPT = "How do I reset my password?"
-PARAPHRASE = "What are the steps to reset my password?"
-
 
 def _stream_chunks(
     text: str = "Use the reset link.", finish: str | None = "stop", delta_extra: dict | None = None
@@ -436,3 +468,9 @@ async def test_usage_chunk_stripped_unless_requested(
     asked = await ask(c, PROMPT, stream=True, stream_options={"include_usage": True})
     assert "prompt_tokens" not in plain.text and '"usage"' not in plain.text
     assert '"prompt_tokens":10' in asked.text
+
+
+async def test_streaming_hit_with_empty_text_has_no_content_chunks() -> None:
+    hit = CacheHit({"role": "assistant", "content": ""}, "alpha-small", "alpha")
+    chunks = Pipeline._hit_chunks(hit, RequestTrace("fast", True))
+    assert [c["choices"][0]["delta"] for c in chunks] == [{"role": "assistant", "content": ""}, {}]

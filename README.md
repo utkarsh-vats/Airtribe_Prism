@@ -176,7 +176,7 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 | G4 | Tokens-per-minute limits | Missing | `tpm` column exists, unused |
 | G5 | Key management: create, rotate, disable | Partial | create and disable done (API + console); **rotate missing** |
 | G6 | Usage by model and by day, charts | Partial | by day done (`/admin/usage/daily`, spend-by-day chart); a by-model breakdown is stored (`usage_daily` has a model column) but not exposed |
-| G7 | Real embedding model, per-key thresholds/TTLs, SSE replay | Partial | real model and per-key threshold done (currently overridden globally); TTL fixed at 24 h; a cache hit on a stream is one content chunk, not a paced replay |
+| G7 | Real embedding model, per-key thresholds/TTLs, SSE replay | Partial | real model and per-key threshold done (currently overridden globally); TTL fixed at 24 h; a cache hit on a stream is replayed as 4-word chunks with no delay (not paced) |
 | G8 | Fuller observability | Partial | request log, usage by day, provider health panel; no latency percentiles dashboard, no routing-decision breakdown |
 | **Stretch** | | | |
 | S1 | Distributed rate limiting and budgets via Redis | Done | Lua limiter (atomic), Redis nano-USD counters seeded from Postgres; the load test is run against one instance, so multi-instance is by construction, not measured |
@@ -190,7 +190,7 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 - **Escalation is non-stream only**: once the first bytes are sent a stream cannot be retried. Refusal detection is a regex on the start of the reply.
 - **Per-model rollups**: for an escalated request the summed cost is filed under the `smart` model in per-model rollups (totals are correct).
 - **Stream health** counts one outcome per stream, at the first chunk; a stream that fails later is not counted as an error.
-- Streamed cache misses are stored once the client has received the whole reply (`finish_reason: stop`, no tool calls, not a refusal; never after an abort or disconnect). A hit on a stream is still a single content chunk, and refusal escalation stays non-stream.
+- Streamed cache misses are stored once the client has received the whole reply (`finish_reason: stop`, no tool calls, not a refusal; never after an abort or disconnect). A hit on a stream is replayed as 4-word chunks with no artificial delay, and refusal escalation stays non-stream.
 - **Cache threshold margin ~0.01** between the paraphrases and the nearest near-miss; the global override replaces per-key thresholds. HNSW is filtered after the vector search, so with many tenants a hit can be missed.
 - **Prices are static**, from provider/OpenRouter pages as of 2026-12-09 (a secondary source for some). Promotional prices will under-bill after they end. `anthropic/claude-haiku-5.5` has the same price as `gpt-6-luna` as supplied; worth re-checking.
 - **Gemini free tier may return 429** under load (the executor fails over to the mock) and may use requests to improve Google's products: use a paid key in production.

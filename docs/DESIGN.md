@@ -20,7 +20,7 @@ Sections are numbered so prompts can say "read DESIGN.md §6 only".
 - Provider health: per-provider error rate and p95 over a 60 s window, `GET /admin/providers/health`, console panel. Display only; routing does not use it.
 - Admin JWT login · Playground page · multi-origin CORS (`CONSOLE_ORIGIN` is a comma-separated list, no wildcard).
 
-**Cut (document as future work):** key rotation · tokens-per-minute limits · per-IP auth-failure limits · concurrent-stream cap · guardrails · health-driven routing (least-latency / weighted) · protocol translation · anomaly alerts · organizations · Prometheus/OpenTelemetry · log partitioning · Redis Streams worker · paced cache replay · escalation of streams.
+**Cut (document as future work):** key rotation · tokens-per-minute limits · per-IP auth-failure limits · concurrent-stream cap · guardrails · health-driven routing (least-latency / weighted) · protocol translation · anomaly alerts · organizations · Prometheus/OpenTelemetry · log partitioning · Redis Streams worker · paced cache replay (unpaced word-group replay of stream hits shipped; still no artificial delay) · escalation of streams.
 
 ## §2 Stack
 
@@ -177,7 +177,7 @@ Error kinds from adapters: `DOWN` (503, connection refused, 404 model) · `RATE_
 - **Identifier guard:** tokens in the last user message that contain a digit (`\b\w*\d\w*\b`, incl. `#123`, hex salts) + quoted strings, lower-cased, sorted, de-duplicated, sha256. Different IDs ⇒ different guard ⇒ no hit.
 - **Embedding:** last user message, fastembed in a threadpool; computed once per request and shared with the router. Embed failure/timeout (50 ms budget after warm-up) ⇒ skip cache.
 - **Store:** only 200, non-empty, non-refusal responses (an escalated answer is stored). Streamed misses are stored too, through the same store path, scoping and query embedding: the relay buffers choice 0's content and, only after the client has received the final `[DONE]`, stores the assembled reply if `finish_reason == "stop"`, no tool-call deltas, one choice and it is not a refusal. An aborted stream, a client disconnect or any other finish reason never stores. The store runs after the last byte, so it cannot delay or break the response (failure → `cache_store_failed` logged); TTL 24 h; `response` = assistant message + `served_by`.
-- **Serve hit:** OpenAI-shaped body with `usage` all zeros; headers `x-prism-cache: hit`, `x-prism-provider: <served_by>`, `x-prism-fallback: false`, `x-prism-cost-usd: 0`. Streaming hit = one content chunk + final chunk + `[DONE]`.
+- **Serve hit:** OpenAI-shaped body with `usage` all zeros; headers `x-prism-cache: hit`, `x-prism-provider: <served_by>`, `x-prism-fallback: false`, `x-prism-cost-usd: 0`. Streaming hit = role chunk → content in 4-word groups (split on whitespace only, so they join back exactly) → `finish_reason: "stop"` chunk → a zero-usage chunk only if the client sent `include_usage` → `[DONE]`; one id/created/model throughout, no delay.
 - **Threshold calibration:** `cli measure-cache` prints cosine scores for a1/a2, b1/b2, a1/a3, a1/unrelated. If seed thresholds (0.92/0.85) don't separate them, pick a better embedding model or adjust thresholds — record the numbers in the README.
 
 ## §11 `auto` router

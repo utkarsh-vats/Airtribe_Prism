@@ -364,7 +364,7 @@ class Pipeline:
         if hit is not None:
             self._mark_hit(hit, trace)
             chunks = self._hit_chunks(hit, trace, wants_usage)
-            body = CachedStream(chunks, lambda: finish("cache_hit", None))
+            body = CachedStream(chunks, lambda: finish("cache_hit", None), trace)
             return StreamPlan(hit.served_by, False, trace.request_id, body, "hit", route)
         await self.budget.check(key.id, key.monthly_budget_usd)
         trace.cache = "miss"
@@ -392,7 +392,7 @@ class Pipeline:
             opened.target.provider,
             opened.fallback,
             trace.request_id,
-            Relay(opened, finalize, tally, wants_usage),
+            Relay(opened, finalize, tally, wants_usage, trace),
             "miss",
             route,
         )

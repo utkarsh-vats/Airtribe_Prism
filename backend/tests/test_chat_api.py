@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from decimal import Decimal
+from typing import Any
 
 import httpx
 import pytest
@@ -382,3 +383,31 @@ async def test_cors_accepts_a_list_of_origins(monkeypatch: pytest.MonkeyPatch) -
             )
             assert (pre.headers.get("access-control-allow-origin") == origin) is ok, origin
             assert ok or pre.status_code == 400
+
+
+async def test_non_stream_records_latency_without_ttft(
+    client: httpx.AsyncClient, alpha: FakeAdapter
+) -> None:
+    alpha.queue(FakeAdapter.ok(prompt=10, completion=5))
+    await client.post("/v1/chat/completions", json=BODY)
+    (ev,) = _drain(client)
+    assert ev.latency_ms >= 0 and ev.ttft_ms is None
+
+
+async def test_non_stream_failover_and_failure_record_latency(
+    client: httpx.AsyncClient, alpha: FakeAdapter, beta: FakeAdapter
+) -> None:
+    alpha.queue(ProviderError(ErrorKind.DOWN, 503, "boom"))
+    beta.queue(FakeAdapter.ok(prompt=10, completion=5))
+    await client.post("/v1/chat/completions", json=BODY)
+    alpha.queue(ProviderError(ErrorKind.DOWN, 503, "boom"))
+    beta.queue(ProviderError(ErrorKind.DOWN, 503, "boom"))
+    await client.post("/v1/chat/completions", json=BODY)
+    ok, failed = _drain(client)
+    assert ok.fallback and ok.latency_ms >= 0 and ok.ttft_ms is None
+    assert failed.status == "upstream_error" and failed.latency_ms >= 0 and failed.ttft_ms is None
+
+
+def _drain(client: httpx.AsyncClient) -> list[Any]:
+    q = client._transport.app.state.usage._queue  # type: ignore[attr-defined]
+    return [q.get_nowait() for _ in range(q.qsize())]

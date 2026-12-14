@@ -490,3 +490,19 @@ async def test_stream_options_must_be_object(env: tuple[httpx.AsyncClient, FakeA
     c, alpha = env
     resp = await ask(c, PROMPT, stream=True, stream_options="include_usage")
     assert resp.status_code == 400 and alpha.calls == []
+
+
+async def test_cache_hit_records_latency_and_stream_hit_ttft(
+    env: tuple[httpx.AsyncClient, FakeAdapter],
+) -> None:
+    c, alpha = env
+    alpha.queue(FakeAdapter.ok(LONG, prompt=10, completion=5))
+    await ask(c, PROMPT)
+    await ask(c, PARAPHRASE)
+    await ask(c, PARAPHRASE, stream=True)
+    await _settle()
+    q = c._transport.app.state.usage._queue  # type: ignore[attr-defined]
+    _miss, hit, stream_hit = [q.get_nowait() for _ in range(q.qsize())]
+    assert hit.status == stream_hit.status == "cache_hit"
+    assert hit.latency_ms >= 0 and hit.ttft_ms is None
+    assert stream_hit.ttft_ms is not None and 0 <= stream_hit.ttft_ms <= stream_hit.latency_ms

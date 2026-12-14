@@ -233,3 +233,27 @@ async def test_disconnect_before_iteration_still_finalizes_once() -> None:
     await asyncio.gather(*streaming._background)
     assert closed.is_set()
     assert seen == [("client_disconnected", None, Usage(7, 8))]  # usage seen so far is still billed
+
+
+async def test_stream_records_latency_and_ttft(env: Env) -> None:
+    env.alpha.set_stream(_chunks())
+    await env.post()
+    (ev,) = env.events()
+    assert ev.ttft_ms is not None and ev.latency_ms is not None
+    assert 0 <= ev.ttft_ms <= ev.latency_ms
+
+
+async def test_stream_failover_records_latency_and_ttft(env: Env) -> None:
+    env.alpha.queue(ProviderError(ErrorKind.DOWN, 503, "down"))
+    env.beta.set_stream(_chunks())
+    await env.post()
+    (ev,) = env.events()
+    assert ev.fallback and ev.ttft_ms is not None and 0 <= ev.ttft_ms <= ev.latency_ms
+
+
+async def test_stream_aborted_before_content_has_no_ttft(env: Env) -> None:
+    role = ChatChunk({"choices": [{"delta": {"role": "assistant"}}]})
+    env.alpha.set_stream([role], abort_with=ProviderError(ErrorKind.TIMEOUT, None, "idle"))
+    await env.post()
+    (ev,) = env.events()
+    assert ev.status == "stream_aborted" and ev.ttft_ms is None and ev.latency_ms >= 0

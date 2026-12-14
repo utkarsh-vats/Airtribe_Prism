@@ -9,6 +9,7 @@ from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from app.gateway.executor import OpenedStream
+from app.metering.events import RequestTrace
 from app.providers.base import ProviderError, Usage
 
 log = structlog.get_logger()
@@ -85,6 +86,15 @@ class StreamTally:
         }
 
 
+def _has_content(data: dict[str, Any]) -> bool:
+    choices = data.get("choices")
+    for choice in choices if isinstance(choices, list) else []:
+        delta = choice.get("delta") if isinstance(choice, dict) else None
+        if isinstance(delta, dict) and delta.get("content"):
+            return True
+    return False
+
+
 def _usage_only(data: dict[str, Any]) -> bool:
     return data.get("choices") == [] and data.get("usage") is not None
 
@@ -103,7 +113,9 @@ class Relay:
         finalize: Finalize,
         tally: StreamTally | None = None,
         forward_usage: bool = True,
+        trace: RequestTrace | None = None,
     ) -> None:
+        self._trace = trace
         self._opened = opened
         self._finalize = finalize
         self._tally = tally or StreamTally()
@@ -119,10 +131,12 @@ class Relay:
     async def _run(self) -> AsyncIterator[bytes]:
         try:
             if self._forward(self._opened.first.data):
+                self._mark(self._opened.first.data)
                 yield encode(self._opened.first.data)
             async for chunk in self._opened.chunks:
                 self._usage = chunk.usage or self._usage
                 if self._forward(chunk.data):
+                    self._mark(chunk.data)
                     yield encode(chunk.data)
             self._status = "ok"
             yield DONE
@@ -138,6 +152,10 @@ class Relay:
             yield DONE
         finally:
             self.close()
+
+    def _mark(self, data: dict[str, Any]) -> None:
+        if self._trace is not None and _has_content(data):
+            self._trace.mark_first_content()
 
     def _forward(self, data: dict[str, Any]) -> bool:
         self._tally.add(data)
@@ -170,7 +188,13 @@ class Relay:
 class CachedStream:
     """A cache hit as a stream: pre-built replay chunks (role, word groups, stop), [DONE]. Free."""
 
-    def __init__(self, chunks: list[dict[str, Any]], finish: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        chunks: list[dict[str, Any]],
+        finish: Callable[[], None],
+        trace: RequestTrace | None = None,
+    ) -> None:
+        self._trace = trace
         self._chunks = chunks
         self._finish = finish
         self._closed = False
@@ -181,6 +205,8 @@ class CachedStream:
     async def _run(self) -> AsyncIterator[bytes]:
         try:
             for chunk in self._chunks:
+                if self._trace is not None and _has_content(chunk):
+                    self._trace.mark_first_content()
                 yield encode(chunk)
             yield DONE
         finally:

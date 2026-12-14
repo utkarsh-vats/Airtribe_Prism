@@ -68,6 +68,12 @@ class RequestTrace:
     route_reason: str | None = None
     escalated: bool = False
     upstream_ms: int | None = None
+    ttft_ms: int | None = None
+
+    def mark_first_content(self) -> None:
+        """Streams only: called just before the first content chunk goes to the client."""
+        if self.ttft_ms is None:
+            self.ttft_ms = int((time.perf_counter() - self.started) * 1000)
 
 
 @dataclass(frozen=True)
@@ -89,6 +95,7 @@ class UsageEvent:
     stream: bool
     latency_ms: int
     upstream_ms: int | None
+    ttft_ms: int | None
     error_type: str | None
     created_at: datetime
     provider_cost_usd: Decimal = Decimal(0)
@@ -121,6 +128,7 @@ def build_event(trace: RequestTrace, status: str, error_type: str | None = None)
         stream=trace.stream,
         latency_ms=int((time.perf_counter() - trace.started) * 1000),
         upstream_ms=trace.upstream_ms,
+        ttft_ms=trace.ttft_ms,
         error_type=error_type,
         created_at=datetime.now(UTC),
     )

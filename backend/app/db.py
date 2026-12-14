@@ -71,10 +71,12 @@ request_logs = Table(
     Column("stream", Boolean, nullable=False, server_default="false"),
     Column("latency_ms", Integer, nullable=False),
     Column("upstream_ms", Integer),
+    Column("ttft_ms", Integer),
     Column("error_type", Text),
     Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=_NOW),
     Index("ix_request_logs_key_created", "key_id", text("created_at DESC")),
     Index("ix_request_logs_created", text("created_at DESC")),
+    Index("ix_request_logs_model_created", "resolved_model", text("created_at DESC")),
 )
 
 usage_daily = Table(

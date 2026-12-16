@@ -42,7 +42,7 @@ What it does:
 | Providers | Adapters behind `app/providers/`. Mock alpha/beta, OpenRouter and Gemini direct are all configuration (`backend/data/gateway.json`), not code. Aliases: `fast`, `smart`, `auto`, `live`, plus the named `hermes`, `daedalus`, `thoth`, `athena`, `argus`. |
 | Reliability | Retry with exponential backoff, failover down an ordered chain, per-provider timeouts, 10 s failover deadline. |
 | Streaming | SSE pass-through, usage read from the final chunk, cost settled after the stream. |
-| Cache | Per-key semantic cache (pgvector, `bge-small-en-v1.5`), identifier guard, system-prompt scoping, per-key on/off and threshold. One shared store check (stop, one choice, no tool calls, not a refusal) for stream and non-stream; skips are logged with a reason. |
+| Cache | Hits return the stored `finish_reason`. Per-key semantic cache (pgvector, `bge-small-en-v1.5`), identifier guard, system-prompt scoping, per-key on/off and threshold. One shared store check (stop, one choice, no tool calls, not a refusal) for stream and non-stream; skips are logged with a reason. |
 | `auto` | kNN over the same embedding + regex signals; no second LLM call. |
 | Latency | Every usage event records `latency_ms`; streams also record `ttft_ms` (first content chunk), cache hits included. Indexed by `(resolved_model, created_at)` for percentile queries. |
 | Escalation | A refusing `fast` reply is retried on `smart`, both attempts billed. |
@@ -143,6 +143,7 @@ uv run python -m app.cli hash-password                     # prints an argon2 ha
 uv run python -m app.cli set-allowlist <team> <alias>...   # replace a team's allowlist (existing DBs)
 uv run python -m app.cli reset-demo                        # re-arm the budget-demo key (clears this month's spend counter)
 uv run python -m app.cli purge-refusals                    # delete cached refusal replies
+uv run python -m app.cli purge-cache --all [--key <id>]    # dry run: count cache entries; add --apply to delete
 uv run python -m app.cli eval-routing                      # routing accuracy as JSON
 uv run python -m app.cli measure-cache                     # cosine scores for the calibration pairs
 bash scripts/verify.sh                                     # regenerates reports/verification.md

@@ -41,7 +41,8 @@ What it does:
 | Keys | Virtual keys (sha256 stored, raw shown once), model allowlist, RPM limit, monthly USD budget; each rejection has its own error (`401`, `403 model_not_allowed`, `429 rate_limit_exceeded` + `Retry-After`, `402 budget_exceeded`). |
 | Providers | Adapters behind `app/providers/`. Mock alpha/beta, OpenRouter and Gemini direct are all configuration (`backend/data/gateway.json`), not code. Aliases: `fast`, `smart`, `auto`, `live`, plus the named `hermes`, `daedalus`, `thoth`, `athena`, `argus`. |
 | Reliability | Retry with exponential backoff, failover down an ordered chain, per-provider timeouts, 10 s failover deadline. |
-| Streaming | SSE pass-through, usage read from the final chunk, cost settled after the stream. |
+| Streaming | SSE relay, usage read from the final chunk, cost settled after the stream. |
+| Response hygiene | Every response (non-stream, stream chunks, cache replays) is allowlisted to OpenAI-schema fields; `model` is the alias, never the upstream id; upstream cost/provider fields are dropped. The only cost clients see is `x-prism-cost-usd`. |
 | Cache | Hits return the stored `finish_reason`. Per-key semantic cache (pgvector, `bge-small-en-v1.5`), identifier guard, system-prompt scoping, per-key on/off and threshold. One shared store check (stop, one choice, no tool calls, not a refusal) for stream and non-stream; skips are logged with a reason. |
 | `auto` | kNN over the same embedding + regex signals; no second LLM call. |
 | Latency | Every usage event records `latency_ms`; streams also record `ttft_ms` (first content chunk), cache hits included. Indexed by `(resolved_model, created_at)` for percentile queries. |
@@ -189,6 +190,7 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 
 ## Limitations
 
+- **Sanitising gaps**: the upstream `id` and extras nested inside `tool_calls` items still pass through; an in-band upstream error chunk becomes an empty chunk and the stream is logged `ok`.
 - **Escalation is non-stream only**: once the first bytes are sent a stream cannot be retried. Refusal detection is a regex on the start of the reply.
 - **Per-model rollups**: for an escalated request the summed cost is filed under the `smart` model in per-model rollups (totals are correct).
 - **Stream health** counts one outcome per stream, at the first chunk; a stream that fails later is not counted as an error.

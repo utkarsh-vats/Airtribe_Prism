@@ -37,12 +37,12 @@ What it does:
 
 | Area | Behaviour |
 |---|---|
-| API | `POST /v1/chat/completions` (OpenAI wire format), `GET /v1/models`, `GET /health`. Header contract on every response: `x-prism-provider`, `x-prism-cache`, `x-prism-fallback`, `x-prism-request-id`, `x-prism-cost-usd` (non-stream), `x-prism-route` (auto), `x-prism-escalated` (when escalated). |
+| API | `POST /v1/chat/completions` (OpenAI wire format), `GET /v1/models`, `GET /health`. Header contract on every response: `x-prism-provider`, `x-prism-cache`, `x-prism-fallback`, `x-prism-request-id`, `x-prism-cost-usd` (non-stream), `x-prism-route` (auto), `x-prism-escalated` (when escalated), `x-prism-cache-store` (misses: `stored`, `skipped:<reason>`, `deferred` for streams). |
 | Keys | Virtual keys (sha256 stored, raw shown once), model allowlist, RPM limit, monthly USD budget; each rejection has its own error (`401`, `403 model_not_allowed`, `429 rate_limit_exceeded` + `Retry-After`, `402 budget_exceeded`). |
 | Providers | Adapters behind `app/providers/`. Mock alpha/beta, OpenRouter and Gemini direct are all configuration (`backend/data/gateway.json`), not code. Aliases: `fast`, `smart`, `auto`, `live`, plus the named `hermes`, `daedalus`, `thoth`, `athena`, `argus`. |
 | Reliability | Retry with exponential backoff, failover down an ordered chain, per-provider timeouts, 10 s failover deadline. |
 | Streaming | SSE pass-through, usage read from the final chunk, cost settled after the stream. |
-| Cache | Per-key semantic cache (pgvector, `bge-small-en-v1.5`), identifier guard, system-prompt scoping, per-key on/off and threshold. |
+| Cache | Per-key semantic cache (pgvector, `bge-small-en-v1.5`), identifier guard, system-prompt scoping, per-key on/off and threshold. One shared store check (stop, one choice, no tool calls, not a refusal) for stream and non-stream; skips are logged with a reason. |
 | `auto` | kNN over the same embedding + regex signals; no second LLM call. |
 | Latency | Every usage event records `latency_ms`; streams also record `ttft_ms` (first content chunk), cache hits included. Indexed by `(resolved_model, created_at)` for percentile queries. |
 | Escalation | A refusing `fast` reply is retried on `smart`, both attempts billed. |
@@ -191,7 +191,7 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 - **Escalation is non-stream only**: once the first bytes are sent a stream cannot be retried. Refusal detection is a regex on the start of the reply.
 - **Per-model rollups**: for an escalated request the summed cost is filed under the `smart` model in per-model rollups (totals are correct).
 - **Stream health** counts one outcome per stream, at the first chunk; a stream that fails later is not counted as an error.
-- Streamed cache misses are stored once the client has received the whole reply (`finish_reason: stop`, no tool calls, not a refusal; never after an abort or disconnect). A hit on a stream is replayed as 4-word chunks with no artificial delay, and refusal escalation stays non-stream.
+- Streamed cache misses are stored once the client has received the whole reply (`finish_reason: stop`, no tool calls, not a refusal; never after an abort or disconnect), using the same check as non-stream, so truncated (`length`) replies are never cached; stream misses report `x-prism-cache-store: deferred`, the skip reason is only logged. A hit on a stream is replayed as 4-word chunks with no artificial delay, and refusal escalation stays non-stream.
 - **Cache threshold margin ~0.01** between the paraphrases and the nearest near-miss; the global override replaces per-key thresholds. HNSW is filtered after the vector search, so with many tenants a hit can be missed.
 - **Prices are static**, from provider/OpenRouter pages as of 2026-12-09 (a secondary source for some). Promotional prices will under-bill after they end. `anthropic/claude-haiku-5.5` has the same price as `gpt-6-luna` as supplied; worth re-checking.
 - **Gemini free tier may return 429** under load (the executor fails over to the mock) and may use requests to improve Google's products: use a paid key in production.

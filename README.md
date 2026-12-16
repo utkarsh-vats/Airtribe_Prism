@@ -37,11 +37,12 @@ What it does:
 
 | Area | Behaviour |
 |---|---|
-| API | `POST /v1/chat/completions` (OpenAI wire format), `GET /v1/models`, `GET /health`. Header contract on every response: `x-prism-provider`, `x-prism-cache`, `x-prism-fallback`, `x-prism-request-id`, `x-prism-cost-usd` (non-stream), `x-prism-route` (auto), `x-prism-escalated` (when escalated), `x-prism-cache-store` (misses: `stored`, `skipped:<reason>`, `deferred` for streams). |
+| API | `POST /v1/chat/completions` (OpenAI wire format), `GET /v1/models`, `GET /health`. Header contract on every response: `x-prism-provider`, `x-prism-cache`, `x-prism-fallback`, `x-prism-request-id`, `x-prism-cost-usd` (non-stream), `x-prism-route` (auto), `x-prism-escalated` (when escalated), `x-prism-cache-store` (misses: `stored`, `skipped:<reason>`, `deferred` for streams), `x-prism-max-tokens-adjusted` (only when a reasoning alias's output floor raised `max_tokens`). |
 | Keys | Virtual keys (sha256 stored, raw shown once), model allowlist, RPM limit, monthly USD budget; each rejection has its own error (`401`, `403 model_not_allowed`, `429 rate_limit_exceeded` + `Retry-After`, `402 budget_exceeded`). |
 | Providers | Adapters behind `app/providers/`. Mock alpha/beta, OpenRouter and Gemini direct are all configuration (`backend/data/gateway.json`), not code. Aliases: `fast`, `smart`, `auto`, `live`, plus the named `hermes`, `daedalus`, `thoth`, `athena`, `argus`. |
 | Reliability | Retry with exponential backoff, failover down an ordered chain, per-provider timeouts, 10 s failover deadline. |
 | Streaming | SSE relay, usage read from the final chunk, cost settled after the stream. |
+| Reasoning aliases | Per-alias `reasoning` config: default effort (injected unless the client sends `reasoning_effort`/`reasoning`; bad values 400) and a `max_tokens` floor so reasoning models still return visible text. `athena`: effort low, floor 1024. |
 | Response hygiene | Every response (non-stream, stream chunks, cache replays) is allowlisted to OpenAI-schema fields; `model` is the alias, never the upstream id; upstream cost/provider fields are dropped. The only cost clients see is `x-prism-cost-usd`. |
 | Cache | Hits return the stored `finish_reason`. Per-key semantic cache (pgvector, `bge-small-en-v1.5`), identifier guard, system-prompt scoping, per-key on/off and threshold. One shared store check (stop, one choice, no tool calls, not a refusal) for stream and non-stream; skips are logged with a reason. |
 | `auto` | kNN over the same embedding + regex signals; no second LLM call. |
@@ -190,6 +191,7 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 
 ## Limitations
 
+- **Reasoning aliases**: the cache key ignores effort and `max_tokens`, so a high-effort request can be served a cached low-effort answer; a client `reasoning` object is not translated when a request fails over to another provider.
 - **Sanitising gaps**: the upstream `id` and extras nested inside `tool_calls` items still pass through; an in-band upstream error chunk becomes an empty chunk and the stream is logged `ok`.
 - **Escalation is non-stream only**: once the first bytes are sent a stream cannot be retried. Refusal detection is a regex on the start of the reply.
 - **Per-model rollups**: for an escalated request the summed cost is filed under the `smart` model in per-model rollups (totals are correct).

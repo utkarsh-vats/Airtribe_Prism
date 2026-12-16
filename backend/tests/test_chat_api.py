@@ -411,3 +411,53 @@ async def test_non_stream_failover_and_failure_record_latency(
 def _drain(client: httpx.AsyncClient) -> list[Any]:
     q = client._transport.app.state.usage._queue  # type: ignore[attr-defined]
     return [q.get_nowait() for _ in range(q.qsize())]
+
+
+def _dirty_ok() -> Any:
+    r = FakeAdapter.ok("hello", prompt=1000, completion=500)
+    r.body.update(model="alpha-secret-upstream-id", provider="Fireworks", system_fingerprint="fp")
+    r.body["choices"][0]["native_finish_reason"] = "STOP"
+    r.body["choices"][0]["message"]["reasoning"] = "secret thoughts"
+    r.body["usage"].update(cost=0.1, cost_details={"x": 1}, is_byok=False)
+    return r
+
+
+async def test_non_stream_body_is_sanitised_and_billing_unchanged(
+    client: httpx.AsyncClient, alpha: FakeAdapter
+) -> None:
+    alpha.queue(_dirty_ok())
+    r = await client.post("/v1/chat/completions", json=BODY)
+    body = r.json()
+    assert set(body) <= {
+        "id",
+        "object",
+        "created",
+        "model",
+        "choices",
+        "usage",
+        "system_fingerprint",
+    }
+    assert body["model"] == "fast"
+    (choice,) = body["choices"]
+    assert set(choice) == {"index", "message", "finish_reason"}
+    assert choice["message"] == {"role": "assistant", "content": "hello"}
+    assert body["usage"] == {"prompt_tokens": 1000, "completion_tokens": 500, "total_tokens": 1500}
+    assert "Fireworks" not in r.text and "alpha-secret-upstream-id" not in r.text
+    assert r.headers["x-prism-cost-usd"] == "0.000495"
+    (ev,) = _drain(client)
+    assert (ev.prompt_tokens, ev.completion_tokens) == (1000, 500)
+
+
+async def test_non_stream_tool_calls_and_refusal_survive_sanitising(
+    client: httpx.AsyncClient, alpha: FakeAdapter
+) -> None:
+    call = {"id": "c1", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+    r = FakeAdapter.ok("", prompt=10, completion=5)
+    choice = r.body["choices"][0]
+    choice["finish_reason"] = "tool_calls"
+    choice["message"].update(tool_calls=[call], refusal=None, function_call={"name": "f"})
+    alpha.queue(r)
+    got = (await client.post("/v1/chat/completions", json=BODY)).json()["choices"][0]
+    assert got["finish_reason"] == "tool_calls"
+    assert got["message"]["tool_calls"] == [call]
+    assert got["message"]["function_call"] == {"name": "f"} and got["message"]["refusal"] is None

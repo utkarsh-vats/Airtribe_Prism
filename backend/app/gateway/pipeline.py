@@ -24,6 +24,7 @@ from app.gateway.budget import BudgetTracker
 from app.gateway.escalation import ESCALATION_REASON, FAST_ALIAS, SMART_ALIAS, is_refusal
 from app.gateway.executor import Executor, Target
 from app.gateway.health import ProviderHealth
+from app.gateway.sanitize import sanitize
 from app.gateway.streaming import CachedStream, Relay, StreamTally
 from app.metering.events import RequestTrace
 from app.metering.pricing import Price, price_for
@@ -202,26 +203,30 @@ class Pipeline:
         return "stored"
 
     @staticmethod
-    def _hit_body(hit: CacheHit, trace: RequestTrace) -> dict[str, Any]:
-        return {
-            "id": f"chatcmpl-{trace.request_id}",
-            "object": "chat.completion",
-            "created": int(time.time()),
-            "model": hit.model,
-            "choices": [{"index": 0, "message": hit.message, "finish_reason": hit.finish_reason}],
-            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-        }
+    def _hit_body(hit: CacheHit, trace: RequestTrace, model: str) -> dict[str, Any]:
+        return sanitize(
+            {
+                "id": f"chatcmpl-{trace.request_id}",
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "choices": [
+                    {"index": 0, "message": hit.message, "finish_reason": hit.finish_reason}
+                ],
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+            },
+            model,
+        )
 
     @staticmethod
     def _hit_chunks(
-        hit: CacheHit, trace: RequestTrace, include_usage: bool = False
+        hit: CacheHit, trace: RequestTrace, model: str, include_usage: bool = False
     ) -> list[dict[str, Any]]:
         """Replay cached text as SSE chunks: role, word groups, finish, optional zero usage."""
         base = {
             "id": f"chatcmpl-{trace.request_id}",
             "object": "chat.completion.chunk",
             "created": int(time.time()),
-            "model": hit.model,
+            "model": model,
         }
 
         def chunk(delta: dict[str, Any], finish: str | None = None) -> dict[str, Any]:
@@ -275,7 +280,7 @@ class Pipeline:
         if hit is not None:  # a hit costs $0 and skips the budget check
             self._mark_hit(hit, trace)
             return PipelineResult(
-                self._hit_body(hit, trace),
+                self._hit_body(hit, trace, alias),
                 hit.served_by,
                 Decimal(0),
                 False,
@@ -309,7 +314,7 @@ class Pipeline:
                 route = SMART_ALIAS if route is not None else None
         stored = await self._store(alias, key, slot, body, provider)  # a refusal is never stored
         return PipelineResult(
-            body,
+            sanitize(body, SMART_ALIAS if escalated else alias),
             provider,
             trace.cost,
             fallback,
@@ -379,7 +384,7 @@ class Pipeline:
         hit = await self._lookup(alias, key, slot)
         if hit is not None:
             self._mark_hit(hit, trace)
-            chunks = self._hit_chunks(hit, trace, wants_usage)
+            chunks = self._hit_chunks(hit, trace, alias, wants_usage)
             body = CachedStream(chunks, lambda: finish("cache_hit", None), trace)
             return StreamPlan(hit.served_by, False, trace.request_id, body, "hit", route)
         await self.budget.check(key.id, key.monthly_budget_usd)
@@ -409,7 +414,7 @@ class Pipeline:
             opened.target.provider,
             opened.fallback,
             trace.request_id,
-            Relay(opened, finalize, tally, wants_usage, trace),
+            Relay(opened, finalize, tally, wants_usage, trace, model=alias),
             "miss",
             route,
         )

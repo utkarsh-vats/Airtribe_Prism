@@ -473,7 +473,7 @@ async def test_usage_chunk_stripped_unless_requested(
 
 async def test_streaming_hit_with_empty_text_has_no_content_chunks() -> None:
     hit = CacheHit({"role": "assistant", "content": ""}, "alpha-small", "alpha")
-    chunks = Pipeline._hit_chunks(hit, RequestTrace("fast", True))
+    chunks = Pipeline._hit_chunks(hit, RequestTrace("fast", True), "fast")
     assert [c["choices"][0]["delta"] for c in chunks] == [{"role": "assistant", "content": ""}, {}]
 
 
@@ -687,3 +687,29 @@ async def test_purge_cache_dry_run_then_apply_scoped_to_key(
     assert await _entries(engine) == 1  # key B's entry survives
     assert await purge_cache(engine, apply=True) == 1
     assert await _entries(engine) == 0
+
+
+async def test_cache_hits_are_sanitised_on_both_paths(
+    env: tuple[httpx.AsyncClient, FakeAdapter],
+) -> None:
+    c, alpha = env
+    dirty = FakeAdapter.ok(LONG, prompt=10, completion=5)
+    dirty.body.update(model="alpha-secret-upstream-id", provider="Fireworks")
+    dirty.body["choices"][0]["native_finish_reason"] = "STOP"
+    dirty.body["choices"][0]["message"]["reasoning"] = "secret thoughts"
+    dirty.body["usage"]["cost"] = 0.1
+    alpha.queue(dirty)
+    await ask(c, PROMPT)
+    plain = await ask(c, PARAPHRASE)
+    assert plain.headers["x-prism-cache"] == "hit"
+    body = plain.json()
+    assert body["model"] == "fast" and set(body["choices"][0]["message"]) == {"role", "content"}
+    assert set(body["choices"][0]) == {"index", "message", "finish_reason"}
+    assert body["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    streamed = await ask(c, PARAPHRASE, stream=True, stream_options={"include_usage": True})
+    for leak in ("alpha-secret-upstream-id", "Fireworks", "secret thoughts", "native_finish"):
+        assert leak not in plain.text + streamed.text
+    chunks, _ = _sse(streamed)
+    assert {ch["model"] for ch in chunks} == {"fast"}
+    text = "".join(ch["choices"][0]["delta"].get("content", "") for ch in chunks if ch["choices"])
+    assert text == LONG

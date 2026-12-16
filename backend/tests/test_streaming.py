@@ -48,6 +48,10 @@ def _chunks() -> list[ChatChunk]:
     ]
 
 
+def _as_client(data: dict) -> dict:
+    return {**data, "model": "fast"}  # chunks are sanitised; model is the requested alias
+
+
 @pytest.fixture
 async def redis() -> AsyncIterator[Redis]:
     r = Redis.from_url(get_settings().redis_url.rsplit("/", 1)[0] + "/15")
@@ -132,7 +136,7 @@ async def test_chunks_forwarded_in_order_with_headers(env: Env) -> None:
     assert "x-prism-cost-usd" not in r.headers and r.headers["x-prism-request-id"]
     lines = _data_lines(r.text)
     assert lines[-1] == "[DONE]"
-    assert [json.loads(x) for x in lines[:-1]] == [c.data for c in _chunks()]
+    assert [json.loads(x) for x in lines[:-1]] == [_as_client(c.data) for c in _chunks()]
     assert (
         env.alpha.calls[0].extra
         == {"max_tokens": 2048, "stream_options": {"include_usage": True}}  # fast ceiling default
@@ -147,8 +151,8 @@ async def test_default_request_forwards_content_without_usage_chunk(env: Env) ->
     lines = _data_lines(r.text)
     assert lines[-1] == "[DONE]"
     assert [json.loads(x) for x in lines[:-1]] == [
-        c.data for c in _chunks()[:2]
-    ]  # content verbatim
+        _as_client(c.data) for c in _chunks()[:2]
+    ]  # content unchanged, `model` is the alias
     assert "usage" not in r.text
     assert await env.spent_nano() == 495_000  # stripped from the client, still billed
 
@@ -214,7 +218,7 @@ async def _relay(usage_in_first: Usage | None = None):
     async def finalize(status: str, err: str | None, usage: Usage | None) -> None:
         seen.append((status, err, usage))
 
-    return streaming.Relay(opened, finalize), closed, seen
+    return streaming.Relay(opened, finalize, model="fast"), closed, seen
 
 
 async def test_client_disconnect_mid_stream_closes_upstream_and_is_logged() -> None:
@@ -257,3 +261,108 @@ async def test_stream_aborted_before_content_has_no_ttft(env: Env) -> None:
     await env.post()
     (ev,) = env.events()
     assert ev.status == "stream_aborted" and ev.ttft_ms is None and ev.latency_ms >= 0
+
+
+# --- client-facing sanitising (OpenRouter-shaped extras never reach the client) ---------------
+
+UPSTREAM_MODEL = "alpha-secret-upstream-id"
+_USAGE_EXTRA = {
+    "prompt_tokens": 1000,
+    "completion_tokens": 500,
+    "total_tokens": 1500,
+    "cost": 0.123,
+    "cost_details": {"upstream_inference_cost": 0.1},
+    "is_byok": False,
+    "prompt_tokens_details": {"cached_tokens": 3, "audio_tokens": 0},
+    "completion_tokens_details": {"reasoning_tokens": 7, "image_tokens": 0},
+}
+
+
+def _dirty_chunks() -> list[ChatChunk]:
+    def c(delta: dict, finish: str | None = None) -> dict:
+        choice = {
+            "index": 0,
+            "delta": delta,
+            "finish_reason": finish,
+            "native_finish_reason": "STOP",
+        }
+        return {
+            "id": "gen-1",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "model": UPSTREAM_MODEL,
+            "provider": "Fireworks",
+            "system_fingerprint": "fp",
+            "choices": [choice],
+        }
+
+    usage_chunk = {
+        "id": "gen-1",
+        "model": UPSTREAM_MODEL,
+        "provider": "Fireworks",
+        "choices": [],
+        "usage": _USAGE_EXTRA,
+    }
+    return [
+        ChatChunk(c({"role": "assistant", "content": "a", "reasoning": "secret thoughts"})),
+        ChatChunk(c({"content": "b"}, "stop")),
+        ChatChunk(usage_chunk, Usage(1000, 500)),
+    ]
+
+
+async def test_stream_chunks_are_sanitised_and_billing_unchanged(env: Env) -> None:
+    env.alpha.set_stream(_dirty_chunks())
+    r = await env.post()
+    assert UPSTREAM_MODEL not in r.text and "Fireworks" not in r.text
+    for banned in (
+        "cost_details",
+        "is_byok",
+        "native_finish_reason",
+        "secret thoughts",
+        "image_tokens",
+    ):
+        assert banned not in r.text
+    chunks = [json.loads(x) for x in _data_lines(r.text)[:-1]]
+    assert {c["model"] for c in chunks} == {"fast"}
+    assert [c["choices"][0]["delta"].get("content") for c in chunks[:2]] == ["a", "b"]
+    assert chunks[0]["choices"][0]["delta"] == {"role": "assistant", "content": "a"}
+    assert chunks[1]["choices"][0]["finish_reason"] == "stop"
+    assert chunks[2]["usage"] == {
+        "prompt_tokens": 1000,
+        "completion_tokens": 500,
+        "total_tokens": 1500,
+        "prompt_tokens_details": {"cached_tokens": 3},
+        "completion_tokens_details": {"reasoning_tokens": 7},
+    }
+    assert await env.spent_nano() == 495_000  # billed from the full upstream usage, as before
+    (ev,) = env.events()
+    assert ev.cost_usd == Decimal("0.000495") and ev.resolved_model == "alpha-small"
+
+
+_TOOL_CALL = {
+    "index": 0,
+    "id": "call_1",
+    "type": "function",
+    "function": {"name": "get_weather", "arguments": '{"city":"Pune"}'},
+}
+
+
+async def test_stream_tool_calls_refusal_and_function_call_survive_sanitising(env: Env) -> None:
+    def c(delta: dict, finish: str | None = None) -> ChatChunk:
+        return ChatChunk(
+            {
+                "model": UPSTREAM_MODEL,
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+            }
+        )
+
+    sent = [
+        c({"role": "assistant", "tool_calls": [_TOOL_CALL]}),
+        c({"function_call": {"name": "f", "arguments": "{}"}}),
+        c({"refusal": "no"}, "tool_calls"),
+    ]
+    env.alpha.set_stream(sent)
+    r = await env.post()
+    got = [json.loads(x)["choices"][0] for x in _data_lines(r.text)[:-1]]
+    assert [g["delta"] for g in got] == [c_.data["choices"][0]["delta"] for c_ in sent]
+    assert got[-1]["finish_reason"] == "tool_calls"

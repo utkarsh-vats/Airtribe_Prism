@@ -9,6 +9,7 @@ from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from app.gateway.executor import OpenedStream
+from app.gateway.sanitize import sanitize
 from app.metering.events import RequestTrace
 from app.providers.base import ProviderError, Usage
 
@@ -118,8 +119,11 @@ class Relay:
         tally: StreamTally | None = None,
         forward_usage: bool = True,
         trace: RequestTrace | None = None,
+        *,
+        model: str,
     ) -> None:
         self._trace = trace
+        self._model = model  # what clients see as `model`, never the upstream id
         self._opened = opened
         self._finalize = finalize
         self._tally = tally or StreamTally()
@@ -136,12 +140,12 @@ class Relay:
         try:
             if self._forward(self._opened.first.data):
                 self._mark(self._opened.first.data)
-                yield encode(self._opened.first.data)
+                yield encode(sanitize(self._opened.first.data, self._model))
             async for chunk in self._opened.chunks:
                 self._usage = chunk.usage or self._usage
                 if self._forward(chunk.data):
                     self._mark(chunk.data)
-                    yield encode(chunk.data)
+                    yield encode(sanitize(chunk.data, self._model))
             self._status = "ok"
             yield DONE
             self._tally.delivered = True  # not reached if the client left at the last chunk

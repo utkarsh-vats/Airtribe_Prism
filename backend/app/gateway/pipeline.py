@@ -16,6 +16,7 @@ from app.cache.guard import (
     sys_hash,
 )
 from app.cache.service import CacheHit, CacheService
+from app.cache.storable import store_skip_reason
 from app.config import GatewayConfig
 from app.errors import InvalidRequestError, NotFoundError, PrismError
 from app.gateway.auth import VirtualKey
@@ -46,6 +47,7 @@ class PipelineResult:
     cache: str = "miss"
     route: str | None = None
     escalated: bool = False
+    cache_store: str | None = None  # misses only: stored | skipped:<reason>
 
 
 @dataclass
@@ -163,14 +165,25 @@ class Pipeline:
             return None
 
     async def _store(
-        self, alias: str, key: VirtualKey, slot: _Slot | None, body: dict[str, Any], served_by: str
-    ) -> None:
+        self,
+        alias: str,
+        key: VirtualKey,
+        slot: _Slot | None,
+        body: dict[str, Any],
+        served_by: str,
+        incomplete: bool = False,
+    ) -> str:
+        """Store a finished miss if cacheable; returns the `x-prism-cache-store` value."""
         if slot is None or self.cache is None:
-            return
+            return "skipped:uncacheable"
+        reason = "stream_incomplete" if incomplete else store_skip_reason(body)
+        message = body["choices"][0].get("message") if reason is None else None
+        if reason is None and not (isinstance(message, dict) and message.get("content")):
+            reason = "empty"
+        if reason is not None:
+            log.info("cache_store_skipped", reason=reason, alias=alias, key_id=str(key.id))
+            return f"skipped:{reason}"
         try:
-            message = body["choices"][0]["message"]
-            if not message.get("content"):
-                return
             await self.cache.store(
                 key.id,
                 alias,
@@ -184,6 +197,8 @@ class Pipeline:
             )
         except Exception:
             log.exception("cache_store_failed")
+            return "skipped:store_failed"
+        return "stored"
 
     @staticmethod
     def _hit_body(hit: CacheHit, trace: RequestTrace) -> dict[str, Any]:
@@ -291,8 +306,7 @@ class Pipeline:
                 )
                 escalated = True
                 route = SMART_ALIAS if route is not None else None
-        if not refused or escalated:  # never cache a refusal; the escalated answer is cached
-            await self._store(alias, key, slot, body, provider)
+        stored = await self._store(alias, key, slot, body, provider)  # a refusal is never stored
         return PipelineResult(
             body,
             provider,
@@ -302,6 +316,7 @@ class Pipeline:
             "miss",
             route,
             escalated,
+            stored,
         )
 
     async def _escalate(self, req: ChatRequest, key: VirtualKey, trace: RequestTrace) -> Any:
@@ -384,9 +399,10 @@ class Pipeline:
                 await self.budget.settle(key.id, trace.cost)
             finally:
                 finish(status, error_type)  # the usage event is never lost
-            body = tally.body(alias)
-            if status == "ok" and tally.storable and not is_refusal(body):
-                await self._store(alias, key, slot, body, opened.target.provider)
+            incomplete = status != "ok" or not tally.delivered
+            await self._store(
+                alias, key, slot, tally.body(alias), opened.target.provider, incomplete
+            )
 
         return StreamPlan(
             opened.target.provider,

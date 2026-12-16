@@ -93,6 +93,7 @@ def _body_limit(app: FastAPI) -> int:
 EXPOSED_HEADERS = [
     "x-prism-provider",
     "x-prism-cache",
+    "x-prism-cache-store",
     "x-prism-fallback",
     "x-prism-cost-usd",
     "x-prism-request-id",

@@ -11,6 +11,7 @@ import pytest
 from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from structlog.testing import capture_logs
 
 from app.cache.service import CacheHit, CacheService
 from app.config import load_config
@@ -506,3 +507,118 @@ async def test_cache_hit_records_latency_and_stream_hit_ttft(
     assert hit.status == stream_hit.status == "cache_hit"
     assert hit.latency_ms >= 0 and hit.ttft_ms is None
     assert stream_hit.ttft_ms is not None and 0 <= stream_hit.ttft_ms <= stream_hit.latency_ms
+
+
+def _response(finish: str | None = "stop", content: str = "A real answer.", **message: object):
+    r = FakeAdapter.ok(content, prompt=10, completion=5)
+    choice = r.body["choices"][0]
+    choice["finish_reason"] = finish
+    choice["message"].update(message)
+    return r
+
+
+def _multi_choice():
+    r = _response()
+    r.body["choices"].append({**r.body["choices"][0], "index": 1})
+    return r
+
+
+@pytest.mark.parametrize(
+    ("response", "reason"),
+    [
+        (_response("length"), "finish_length"),
+        (_response("content_filter"), "finish_other"),
+        (_response(None), "finish_other"),
+        (_response("tool_calls", tool_calls=[{"id": "1"}]), "tool_calls"),
+        (_response("stop", tool_calls=[{"id": "1"}]), "tool_calls"),
+        (_multi_choice(), "multi_choice"),
+        (_response("stop", "I'm sorry, but I can't help with that."), "refusal"),
+    ],
+)
+async def test_non_stream_unstorable_responses_skip_with_reason(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine, response, reason: str
+) -> None:
+    c, alpha = env
+    alpha.queue(response)
+    with capture_logs() as logs:
+        r = await ask(c, PROMPT)
+    assert r.headers["x-prism-cache"] == "miss"
+    assert r.headers["x-prism-cache-store"] == f"skipped:{reason}"
+    assert [e["reason"] for e in logs if e["event"] == "cache_store_skipped"] == [reason]
+    assert await _entries(engine) == 0
+    again = await ask(c, PROMPT)  # the identical request is not served from cache
+    assert again.headers["x-prism-cache"] == "miss"
+
+
+async def test_non_stream_stop_is_stored_and_hit_has_no_store_header(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine
+) -> None:
+    c, alpha = env
+    alpha.queue(_response("stop"))
+    with capture_logs() as logs:
+        miss = await ask(c, PROMPT)
+    assert miss.headers["x-prism-cache-store"] == "stored"
+    assert not [e for e in logs if e["event"] == "cache_store_skipped"]
+    assert await _entries(engine) == 1
+    hit = await ask(c, PROMPT)
+    assert hit.headers["x-prism-cache"] == "hit" and "x-prism-cache-store" not in hit.headers
+
+
+async def test_stream_miss_header_is_deferred_and_reason_logged(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine
+) -> None:
+    c, alpha = env
+    alpha.set_stream(_stream_chunks(finish="length"))
+    with capture_logs() as logs:
+        r = await ask(c, PROMPT, stream=True)
+        await _settle()
+    assert r.headers["x-prism-cache"] == "miss" and r.headers["x-prism-cache-store"] == "deferred"
+    assert [e["reason"] for e in logs if e["event"] == "cache_store_skipped"] == ["finish_length"]
+    assert await _entries(engine) == 0
+
+
+@pytest.mark.parametrize(
+    ("chunks", "abort", "reason"),
+    [
+        (_stream_chunks(delta_extra={"tool_calls": [{"index": 0}]}), None, "tool_calls"),
+        (_stream_chunks(finish="content_filter"), None, "finish_other"),
+        (_stream_chunks("I'm sorry, but I can't help with that."), None, "refusal"),
+        (
+            _stream_chunks()[:1],
+            ProviderError(ErrorKind.TIMEOUT, None, "idle"),
+            "stream_incomplete",
+        ),
+    ],
+)
+async def test_stream_skip_reasons_are_logged(
+    env: tuple[httpx.AsyncClient, FakeAdapter], chunks, abort, reason: str
+) -> None:
+    c, alpha = env
+    alpha.set_stream(chunks, abort_with=abort)
+    with capture_logs() as logs:
+        await ask(c, PROMPT, stream=True)
+        await _settle()
+    assert [e["reason"] for e in logs if e["event"] == "cache_store_skipped"] == [reason]
+
+
+async def test_stream_and_non_stream_both_use_the_shared_check(
+    env: tuple[httpx.AsyncClient, FakeAdapter], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.gateway import pipeline as pipeline_module
+
+    c, alpha = env
+    seen: list[dict] = []
+    real = pipeline_module.store_skip_reason
+
+    def spy(body: dict) -> str | None:
+        seen.append(body)
+        return real(body)
+
+    monkeypatch.setattr(pipeline_module, "store_skip_reason", spy)
+    alpha.queue(_response("stop"))
+    await ask(c, PROMPT)
+    assert len(seen) == 1
+    alpha.set_stream(_stream_chunks())
+    await ask(c, "Compare TCP and UDP", stream=True)
+    await _settle()
+    assert len(seen) == 2

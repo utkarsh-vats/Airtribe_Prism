@@ -46,7 +46,8 @@ class StreamTally:
     parts: list[str] = field(default_factory=list)
     model: str | None = None
     finish_reason: str | None = None
-    unsafe: bool = False  # tool/function-call deltas or more than one choice
+    tool_calls: bool = False
+    multi_choice: bool = False  # a second choice, or a choice we could not read
     delivered: bool = False
 
     def add(self, data: dict[str, Any]) -> None:
@@ -56,14 +57,14 @@ class StreamTally:
             if not isinstance(choice, dict):
                 continue
             if choice.get("index", 0) != 0:
-                self.unsafe = True
+                self.multi_choice = True
                 continue
             delta = choice.get("delta")
             if not isinstance(delta, dict):
-                self.unsafe = True
+                self.multi_choice = True
                 continue
             if delta.get("tool_calls") or delta.get("function_call"):
-                self.unsafe = True
+                self.tool_calls = True
             if isinstance(delta.get("content"), str):
                 self.parts.append(delta["content"])
             self.finish_reason = choice.get("finish_reason") or self.finish_reason
@@ -72,17 +73,20 @@ class StreamTally:
     def text(self) -> str:
         return "".join(self.parts)
 
-    @property
-    def storable(self) -> bool:
-        return self.delivered and not self.unsafe and self.finish_reason == "stop"
-
     def body(self, fallback_model: str) -> dict[str, Any]:
         """A non-stream-shaped response, so the stream and non-stream paths share one store."""
-        message = {"role": "assistant", "content": self.text}
+        message: dict[str, Any] = {"role": "assistant", "content": self.text}
+        if self.tool_calls:
+            message["tool_calls"] = [{}]  # marker only; the deltas are not reassembled
+        choices: list[dict[str, Any]] = [
+            {"index": 0, "message": message, "finish_reason": self.finish_reason}
+        ]
+        if self.multi_choice:
+            choices.append({"index": 1})
         return {
             "object": "chat.completion",
             "model": self.model or fallback_model,
-            "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+            "choices": choices,
         }
 
 

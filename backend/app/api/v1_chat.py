@@ -71,6 +71,7 @@ async def chat_completions(body: ChatBody, request: Request) -> Response:
                 **STREAM_HEADERS,
                 "x-prism-provider": plan.provider,
                 "x-prism-cache": plan.cache,
+                **({"x-prism-cache-store": "deferred"} if plan.cache == "miss" else {}),
                 **({"x-prism-route": plan.route} if plan.route else {}),
                 "x-prism-fallback": "true" if plan.fallback else "false",
                 "x-prism-request-id": plan.request_id,
@@ -82,6 +83,7 @@ async def chat_completions(body: ChatBody, request: Request) -> Response:
         headers={
             "x-prism-provider": result.provider,
             "x-prism-cache": result.cache,
+            **({"x-prism-cache-store": result.cache_store} if result.cache_store else {}),
             **({"x-prism-route": result.route} if result.route else {}),
             **({"x-prism-escalated": "true"} if result.escalated else {}),
             "x-prism-fallback": "true" if result.fallback else "false",

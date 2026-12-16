@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
+import structlog
 
 from app.config import ProviderConfig
 from app.providers.base import (
@@ -14,6 +15,8 @@ from app.providers.base import (
     ProviderError,
     Usage,
 )
+
+log = structlog.get_logger()
 
 
 def _usage(raw: Any) -> Usage | None:
@@ -60,20 +63,35 @@ class OpenAICompatibleAdapter:
 
     def _payload(self, req: ChatRequest, stream: bool) -> dict[str, Any]:
         body = {**req.extra, "model": req.model, "messages": req.messages, "stream": stream}
-        if req.reasoning_effort:
-            self._add_reasoning(body, req.reasoning_effort)
+        if req.reasoning is not None:
+            self._add_reasoning(body, req.reasoning)
+            log.info(
+                "upstream_reasoning",
+                request_id=req.request_id,
+                provider=self.name,
+                reasoning=body.get("reasoning"),
+                reasoning_effort=body.get("reasoning_effort"),
+                max_tokens=body.get("max_tokens"),
+                max_completion_tokens=body.get("max_completion_tokens"),
+            )
         if stream:
             body["stream_options"] = {"include_usage": True}
         else:
             body.pop("stream_options", None)
         return body
 
-    def _add_reasoning(self, body: dict[str, Any], effort: str) -> None:
-        """Alias-default effort in this provider's wire format; unsupported providers ignore it."""
+    def _add_reasoning(self, body: dict[str, Any], spec: dict[str, Any]) -> None:
+        """The reasoning spec in this provider's wire format; providers without one drop it.
+
+        Gemini's OpenAI-compatible endpoint takes `reasoning_effort` but (as far as we know) has
+        no equivalent of a token budget there, so a budget is dropped rather than guessed.
+        """
+        if not spec:
+            return
         if self.name == "openrouter":
-            body["reasoning"] = {"effort": effort}
-        elif self.name == "gemini":
-            body["reasoning_effort"] = effort
+            body["reasoning"] = dict(spec)
+        elif self.name == "gemini" and spec.get("effort"):
+            body["reasoning_effort"] = spec["effort"]
 
     async def complete(self, req: ChatRequest) -> ChatResponse:
         http_req = self._client.build_request(

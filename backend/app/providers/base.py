@@ -34,8 +34,10 @@ class ChatRequest:
     messages: list[dict[str, Any]]
     # Remaining OpenAI body fields (temperature, max_tokens, ...), passed through.
     extra: dict[str, Any] = field(default_factory=dict)
-    # Alias default for reasoning models; the adapter picks the wire format (or drops it).
-    reasoning_effort: str | None = None
+    # Reasoning spec for reasoning aliases, e.g. {"effort": "low"} or {"max_tokens": 384}: the
+    # client's own value, else the alias default. The adapter picks the wire format (or drops it).
+    reasoning: dict[str, Any] | None = None
+    request_id: str | None = None  # for the adapter's upstream_reasoning log line
 
 
 @dataclass(frozen=True)

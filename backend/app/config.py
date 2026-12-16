@@ -36,7 +36,14 @@ class ReasoningConfig(_Strict):
     """Per-alias handling for reasoning models, whose reasoning counts inside max_tokens."""
 
     effort: Literal["low", "medium", "high"] | None = None  # default when the client sends none
-    min_output_tokens: int | None = Field(default=None, ge=1)  # floor for max_tokens
+    budget_tokens: int | None = Field(default=None, ge=1)  # direct reasoning budget (exclusive)
+    min_output_tokens: int | None = Field(default=None, ge=1)  # visible output on top of it
+
+    @model_validator(mode="after")
+    def _effort_xor_budget(self) -> ReasoningConfig:
+        if self.effort is not None and self.budget_tokens is not None:
+            raise ValueError("reasoning: effort and budget_tokens are mutually exclusive")
+        return self
 
 
 class AliasConfig(_Strict):

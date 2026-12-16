@@ -225,14 +225,35 @@ async def test_stream_idle_timeout() -> None:
     assert ei.value.kind is ErrorKind.TIMEOUT and len(got) == 1
 
 
-def test_reasoning_wire_format_per_provider() -> None:
-    def payload(name: str, **kw: str) -> dict:
-        adapter = OpenAICompatibleAdapter.__new__(OpenAICompatibleAdapter)
-        adapter.name = name
-        return adapter._payload(ChatRequest("m", [], {}, **kw), False)
+def _payload(name: str, reasoning: dict | None, **extra: object) -> dict:
+    adapter = OpenAICompatibleAdapter.__new__(OpenAICompatibleAdapter)
+    adapter.name = name
+    req = ChatRequest("m", [], dict(extra), reasoning=reasoning, request_id="rid-1")
+    return adapter._payload(req, False)
 
-    assert payload("openrouter", reasoning_effort="low")["reasoning"] == {"effort": "low"}
-    assert payload("gemini", reasoning_effort="low")["reasoning_effort"] == "low"
-    other = payload("alpha", reasoning_effort="low")
-    assert "reasoning" not in other and "reasoning_effort" not in other
-    assert "reasoning" not in payload("openrouter")
+
+def test_reasoning_wire_format_per_provider() -> None:
+    assert _payload("openrouter", {"effort": "low"})["reasoning"] == {"effort": "low"}
+    assert _payload("openrouter", {"max_tokens": 384})["reasoning"] == {"max_tokens": 384}
+    assert _payload("gemini", {"effort": "low"})["reasoning_effort"] == "low"
+    for spec in ({"effort": "low"}, {"max_tokens": 384}):  # failover to a provider without it
+        other = _payload("alpha", spec)
+        assert "reasoning" not in other and "reasoning_effort" not in other
+    gemini_budget = _payload("gemini", {"max_tokens": 384})  # no budget equivalent: dropped
+    assert "reasoning" not in gemini_budget and "reasoning_effort" not in gemini_budget
+    assert "reasoning" not in _payload("openrouter", None)
+
+
+def test_upstream_reasoning_is_logged_without_message_content() -> None:
+    from structlog.testing import capture_logs
+
+    with capture_logs() as logs:
+        _payload("openrouter", {"max_tokens": 384}, max_tokens=1408)
+    (line,) = [e for e in logs if e["event"] == "upstream_reasoning"]
+    assert line["log_level"] == "info"
+    assert (line["request_id"], line["provider"]) == ("rid-1", "openrouter")
+    assert line["reasoning"] == {"max_tokens": 384} and line["max_tokens"] == 1408
+    assert "messages" not in line and "content" not in line
+    with capture_logs() as logs:
+        _payload("openrouter", None)
+    assert not [e for e in logs if e["event"] == "upstream_reasoning"]

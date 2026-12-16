@@ -34,6 +34,7 @@ from app.router.classify import Classifier
 
 log = structlog.get_logger()
 DEFAULT_THRESHOLD = 0.92
+_REASONING_KEYS = frozenset({"effort", "max_tokens", "exclude", "enabled"})
 EFFORTS = frozenset({"low", "medium", "high"})
 
 
@@ -152,16 +153,25 @@ class Pipeline:
 
     def _floor(self, alias: str, ceiling: int) -> int | None:
         entry = self.cfg.model_aliases.get(alias)
-        floor = entry.reasoning.min_output_tokens if entry and entry.reasoning else None
+        settings = entry.reasoning if entry else None
+        if settings is None:
+            return None
+        base = settings.min_output_tokens or 0
+        floor = max(base, (settings.budget_tokens or 0) + base)  # budget plus visible output
         return min(floor, ceiling) if floor else None
 
     def _reasoning(self, alias: str, req: ChatRequest) -> ChatRequest:
-        """Validate client reasoning params; with none sent, apply the alias's default effort."""
+        """Validate client reasoning params into `req.reasoning`; else use the alias default.
+
+        The client's `reasoning` / `reasoning_effort` move out of `extra` so the adapter can put
+        them in each provider's own format (also on failover); a null counts as absent.
+        """
         entry = self.cfg.model_aliases.get(alias)
         settings = entry.reasoning if entry else None
         if settings is None:
             return req
-        effort, nested = req.extra.get("reasoning_effort"), req.extra.get("reasoning")
+        extra = dict(req.extra)
+        effort, nested = extra.pop("reasoning_effort", None), extra.pop("reasoning", None)
         if effort is not None and not _valid_effort(effort):
             raise InvalidRequestError("reasoning_effort must be one of low, medium, high")
         if nested is not None:
@@ -169,9 +179,31 @@ class Pipeline:
                 raise InvalidRequestError("reasoning must be an object")
             if nested.get("effort") is not None and not _valid_effort(nested["effort"]):
                 raise InvalidRequestError("reasoning.effort must be one of low, medium, high")
-        if effort is not None or nested is not None or settings.effort is None:
-            return req  # the client's value wins and is passed through as sent
-        return replace(req, reasoning_effort=settings.effort)
+            budget = nested.get("max_tokens")
+            if budget is not None and (
+                not isinstance(budget, int) or isinstance(budget, bool) or budget < 1
+            ):
+                raise InvalidRequestError("reasoning.max_tokens must be a positive integer")
+            ceiling = self.cfg.limits.max_tokens_ceiling.get(alias)
+            if budget is not None and ceiling is not None and budget >= ceiling:
+                raise InvalidRequestError(
+                    f"reasoning.max_tokens must be below the limit of {ceiling} for '{alias}'"
+                )
+            if nested.get("effort") is not None and budget is not None:
+                raise InvalidRequestError("reasoning.effort and reasoning.max_tokens are exclusive")
+        spec: dict[str, Any] | None
+        known = {k: v for k, v in (nested or {}).items() if k in _REASONING_KEYS and v is not None}
+        if known:
+            spec = known
+        elif effort is not None:
+            spec = {"effort": effort}
+        elif settings.effort is not None:
+            spec = {"effort": settings.effort}
+        elif settings.budget_tokens is not None:
+            spec = {"max_tokens": settings.budget_tokens}
+        else:
+            spec = None
+        return replace(req, extra=extra, reasoning=spec)
 
     @staticmethod
     def _wants_usage(req: ChatRequest) -> bool:

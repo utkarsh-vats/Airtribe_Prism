@@ -137,7 +137,9 @@ class Executor:
                 started = time.perf_counter()
                 try:
                     async with asyncio.timeout(remaining):
-                        result = await call(adapter, replace(req, model=target.model))
+                        result = await call(
+                            adapter, replace(req, model=target.model, request_id=trace.request_id)
+                        )
                 except TimeoutError:
                     await self._record(target.provider, False, started)
                     raise UpstreamError("Upstream provider unavailable") from None

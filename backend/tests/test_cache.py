@@ -622,3 +622,68 @@ async def test_stream_and_non_stream_both_use_the_shared_check(
     await ask(c, "Compare TCP and UDP", stream=True)
     await _settle()
     assert len(seen) == 2
+
+
+async def _force_finish(engine: AsyncEngine, finish: str | None) -> None:
+    """Rewrite the stored finish_reason (the pipeline itself only ever stores "stop")."""
+    sql = (
+        "UPDATE cache_entries SET response = response - 'finish_reason'"
+        if finish is None
+        else f"UPDATE cache_entries SET response = jsonb_set(response, '{{finish_reason}}', '\"{finish}\"')"
+    )
+    async with engine.begin() as conn:
+        await conn.execute(text(sql))
+
+
+async def test_hit_returns_stored_finish_reason_non_stream_and_stream(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine
+) -> None:
+    c, alpha = env
+    alpha.queue(FakeAdapter.ok(LONG, prompt=10, completion=5))
+    await ask(c, PROMPT)
+    async with engine.connect() as conn:
+        stored = (await conn.execute(text("SELECT response FROM cache_entries"))).scalar_one()
+    assert stored["finish_reason"] == "stop"  # new entries keep it
+    await _force_finish(engine, "length")
+    plain = await ask(c, PARAPHRASE)
+    assert plain.headers["x-prism-cache"] == "hit"
+    assert plain.json()["choices"][0]["finish_reason"] == "length"
+    chunks, _ = _sse(await ask(c, PARAPHRASE, stream=True))
+    assert chunks[-1]["choices"][0]["finish_reason"] == "length"
+    assert all(ch["choices"][0]["finish_reason"] is None for ch in chunks[:-1])
+
+
+async def test_hit_on_entry_without_finish_reason_defaults_to_stop(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine
+) -> None:
+    c, alpha = env
+    alpha.queue(FakeAdapter.ok(LONG, prompt=10, completion=5))
+    await ask(c, PROMPT)
+    await _force_finish(engine, None)
+    hit = await ask(c, PARAPHRASE)
+    assert hit.headers["x-prism-cache"] == "hit"
+    assert hit.json()["choices"][0]["finish_reason"] == "stop"
+    chunks, _ = _sse(await ask(c, PARAPHRASE, stream=True))
+    assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
+
+
+async def test_purge_cache_dry_run_then_apply_scoped_to_key(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine
+) -> None:
+    from app.cli import purge_cache
+
+    c, alpha = env
+    alpha.queue(FakeAdapter.ok("one"), FakeAdapter.ok("two"))
+    await ask(c, PROMPT, key=KEY_A)
+    await ask(c, "Compare TCP and UDP", key=KEY_B)
+    async with engine.connect() as conn:
+        key_a = (
+            await conn.execute(text("SELECT id FROM virtual_keys WHERE team = 'a'"))
+        ).scalar_one()
+    assert await purge_cache(engine) == 2  # dry run counts, deletes nothing
+    assert await purge_cache(engine, key_a) == 1
+    assert await _entries(engine) == 2
+    assert await purge_cache(engine, key_a, apply=True) == 1
+    assert await _entries(engine) == 1  # key B's entry survives
+    assert await purge_cache(engine, apply=True) == 1
+    assert await _entries(engine) == 0

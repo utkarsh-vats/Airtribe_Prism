@@ -17,6 +17,7 @@ class CacheHit:
     message: dict[str, Any]
     model: str
     served_by: str
+    finish_reason: str = "stop"  # entries stored before this was kept have no value
 
 
 class CacheService:
@@ -58,7 +59,12 @@ class CacheService:
                 update(cache_entries).where(c.id == row["id"]).values(hit_count=c.hit_count + 1)
             )
         resp = row["response"]
-        return CacheHit(resp["message"], resp.get("model", alias), row["served_by"])
+        return CacheHit(
+            resp["message"],
+            resp.get("model", alias),
+            row["served_by"],
+            resp.get("finish_reason") or "stop",
+        )
 
     async def store(
         self,
@@ -72,6 +78,7 @@ class CacheService:
         model: str,
         served_by: str,
         now: datetime | None = None,
+        finish_reason: str = "stop",
     ) -> None:
         now = now or datetime.now(UTC)
         async with self._engine.begin() as conn:
@@ -84,7 +91,12 @@ class CacheService:
                     guard_hash=guard,
                     embedding=embedding,
                     prompt_text=prompt_text,
-                    response={"message": message, "model": model, "served_by": served_by},
+                    response={
+                        "message": message,
+                        "model": model,
+                        "served_by": served_by,
+                        "finish_reason": finish_reason,
+                    },
                     served_by=served_by,
                     expires_at=now + TTL,
                 )

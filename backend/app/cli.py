@@ -4,6 +4,7 @@ import getpass
 import sys
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from pwdlib import PasswordHash
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -86,6 +87,37 @@ async def purge_refusals(engine: AsyncEngine) -> int:
         if ids:
             await conn.execute(delete(cache_entries).where(c.id.in_(ids)))
     return len(ids)
+
+
+async def purge_cache(engine: AsyncEngine, key_id: UUID | None = None, apply: bool = False) -> int:
+    """Count (and with `apply`, delete) cache entries, all or one key's.
+
+    Entries stored before `finish_reason` was kept can't be told apart from good ones, hence all.
+    """
+    from sqlalchemy import delete, func, select
+
+    from app.db import cache_entries
+
+    c = cache_entries.c
+    where = [c.key_id == key_id] if key_id is not None else []
+    async with engine.begin() as conn:
+        if not apply:
+            return (
+                await conn.execute(select(func.count()).select_from(cache_entries).where(*where))
+            ).scalar_one()
+        return (await conn.execute(delete(cache_entries).where(*where))).rowcount
+
+
+async def _purge_cache(key_id: UUID | None, apply: bool) -> None:
+    engine = make_engine(get_settings().database_url)
+    try:
+        n = await purge_cache(engine, key_id, apply)
+    finally:
+        await engine.dispose()
+    scope = f"key {key_id}" if key_id else "all keys"
+    print(f"{'deleted' if apply else 'dry run: would delete'} {n} cache entr(ies) for {scope}")
+    if not apply:
+        print("re-run with --apply to delete")
 
 
 async def _purge_refusals() -> None:
@@ -232,6 +264,10 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("measure-cache", help="print cosine scores for the cache calibration pairs")
     sub.add_parser("reset-demo", help="re-arm the budget-demo key (clear its month spend)")
     sub.add_parser("purge-refusals", help="delete cached refusal replies from the semantic cache")
+    pc = sub.add_parser("purge-cache", help="delete cache entries (dry run unless --apply)")
+    pc.add_argument("--all", action="store_true", required=True, help="every entry (required)")
+    pc.add_argument("--key", type=UUID, default=None, help="limit to one virtual key id")
+    pc.add_argument("--apply", action="store_true", help="actually delete")
     sa = sub.add_parser(
         "set-allowlist", help="replace a team's model allowlist: set-allowlist <team> <alias>..."
     )
@@ -246,6 +282,8 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(_reset_demo())
     elif args.command == "purge-refusals":
         asyncio.run(_purge_refusals())
+    elif args.command == "purge-cache":
+        asyncio.run(_purge_cache(args.key, args.apply))
     elif args.command == "set-allowlist":
         asyncio.run(_set_allowlist(args.team, args.aliases))
     elif args.command == "measure-cache":

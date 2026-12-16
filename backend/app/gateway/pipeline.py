@@ -194,6 +194,7 @@ class Pipeline:
                 message,
                 str(body.get("model", alias)),
                 served_by,
+                finish_reason=body["choices"][0]["finish_reason"],
             )
         except Exception:
             log.exception("cache_store_failed")
@@ -207,7 +208,7 @@ class Pipeline:
             "object": "chat.completion",
             "created": int(time.time()),
             "model": hit.model,
-            "choices": [{"index": 0, "message": hit.message, "finish_reason": "stop"}],
+            "choices": [{"index": 0, "message": hit.message, "finish_reason": hit.finish_reason}],
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
         }
 
@@ -215,7 +216,7 @@ class Pipeline:
     def _hit_chunks(
         hit: CacheHit, trace: RequestTrace, include_usage: bool = False
     ) -> list[dict[str, Any]]:
-        """Replay cached text as SSE chunks: role, word groups, stop, optional zero usage."""
+        """Replay cached text as SSE chunks: role, word groups, finish, optional zero usage."""
         base = {
             "id": f"chatcmpl-{trace.request_id}",
             "object": "chat.completion.chunk",
@@ -230,7 +231,7 @@ class Pipeline:
         groups = ["".join(words[i : i + REPLAY_WORDS]) for i in range(0, len(words), REPLAY_WORDS)]
         chunks = [chunk({"role": "assistant", "content": ""})]
         chunks += [chunk({"content": g}) for g in groups]
-        chunks.append(chunk({}, "stop"))
+        chunks.append(chunk({}, hit.finish_reason))
         if include_usage:
             zeros = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
             chunks.append({**base, "choices": [], "usage": zeros})

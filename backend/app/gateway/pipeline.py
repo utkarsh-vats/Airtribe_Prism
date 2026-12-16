@@ -34,6 +34,13 @@ from app.router.classify import Classifier
 
 log = structlog.get_logger()
 DEFAULT_THRESHOLD = 0.92
+EFFORTS = frozenset({"low", "medium", "high"})
+
+
+def _valid_effort(value: object) -> bool:
+    return isinstance(value, str) and value in EFFORTS
+
+
 REPLAY_WORDS = 4  # words per replayed chunk on a streamed cache hit
 _WORD = re.compile(r"\s*\S+\s*|\s+")  # splits on whitespace only, so chunks join back exactly
 
@@ -112,8 +119,12 @@ class Pipeline:
         kind = "complex" if route.tier == "smart" else "simple"
         return entry.route_by_difficulty[kind], route.tier
 
-    def _cap(self, alias: str, req: ChatRequest) -> ChatRequest:
-        """Enforce the alias's max_tokens ceiling: reject above it, default to it when absent."""
+    def _cap(self, alias: str, req: ChatRequest, trace: RequestTrace | None = None) -> ChatRequest:
+        """Enforce the alias's max_tokens ceiling: reject above it, default to it when absent.
+
+        Aliases with reasoning settings also get the effort default and the output-token floor.
+        """
+        req = self._reasoning(alias, req)
         ceiling = self.cfg.limits.max_tokens_ceiling.get(alias)
         if ceiling is None:
             return req
@@ -126,9 +137,41 @@ class Pipeline:
             raise InvalidRequestError("max_tokens must be a positive integer")
         if any(v > ceiling for v in asked):
             raise InvalidRequestError(f"max_tokens exceeds the limit of {ceiling} for '{alias}'")
+        floor = self._floor(alias, ceiling)
+        if asked and floor and min(asked) < floor:
+            extra = dict(req.extra)
+            for k in ("max_tokens", "max_completion_tokens"):
+                if extra.get(k) is not None:
+                    extra[k] = max(extra[k], floor)
+            if trace is not None:
+                trace.max_tokens_adjusted = floor
+            return replace(req, extra=extra)
         if asked:
             return req
         return replace(req, extra={**req.extra, "max_tokens": ceiling})  # null counts as absent
+
+    def _floor(self, alias: str, ceiling: int) -> int | None:
+        entry = self.cfg.model_aliases.get(alias)
+        floor = entry.reasoning.min_output_tokens if entry and entry.reasoning else None
+        return min(floor, ceiling) if floor else None
+
+    def _reasoning(self, alias: str, req: ChatRequest) -> ChatRequest:
+        """Validate client reasoning params; with none sent, apply the alias's default effort."""
+        entry = self.cfg.model_aliases.get(alias)
+        settings = entry.reasoning if entry else None
+        if settings is None:
+            return req
+        effort, nested = req.extra.get("reasoning_effort"), req.extra.get("reasoning")
+        if effort is not None and not _valid_effort(effort):
+            raise InvalidRequestError("reasoning_effort must be one of low, medium, high")
+        if nested is not None:
+            if not isinstance(nested, dict):
+                raise InvalidRequestError("reasoning must be an object")
+            if nested.get("effort") is not None and not _valid_effort(nested["effort"]):
+                raise InvalidRequestError("reasoning.effort must be one of low, medium, high")
+        if effort is not None or nested is not None or settings.effort is None:
+            return req  # the client's value wins and is passed through as sent
+        return replace(req, reasoning_effort=settings.effort)
 
     @staticmethod
     def _wants_usage(req: ChatRequest) -> bool:
@@ -273,7 +316,7 @@ class Pipeline:
     ) -> PipelineResult:
         alias, route = await self._resolve(alias, req, trace)
         original = req
-        req = self._cap(alias, req)
+        req = self._cap(alias, req, trace)
         chain = self._chain(alias)
         slot = await self._slot(req, key)
         hit = await self._lookup(alias, key, slot)
@@ -377,7 +420,7 @@ class Pipeline:
     ) -> StreamPlan:
         """`finish(status, error_type)` enqueues the usage event once the stream has ended."""
         alias, route = await self._resolve(alias, req, trace)
-        req = self._cap(alias, req)
+        req = self._cap(alias, req, trace)
         wants_usage = self._wants_usage(req)  # validate before any lookup or upstream call
         chain = self._chain(alias)
         slot = await self._slot(req, key)

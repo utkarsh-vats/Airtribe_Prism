@@ -3,7 +3,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.metering.pricing import Price
 
@@ -32,8 +32,16 @@ class ProviderConfig(_Strict):
     timeouts: Timeouts
 
 
+class ReasoningConfig(_Strict):
+    """Per-alias handling for reasoning models, whose reasoning counts inside max_tokens."""
+
+    effort: Literal["low", "medium", "high"] | None = None  # default when the client sends none
+    min_output_tokens: int | None = Field(default=None, ge=1)  # floor for max_tokens
+
+
 class AliasConfig(_Strict):
     primary: str | None = None
+    reasoning: ReasoningConfig | None = None
     fallbacks: list[str] = []
     route_by_difficulty: dict[Literal["simple", "complex"], str] | None = None
 

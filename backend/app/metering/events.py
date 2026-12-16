@@ -69,6 +69,7 @@ class RequestTrace:
     escalated: bool = False
     upstream_ms: int | None = None
     ttft_ms: int | None = None
+    max_tokens_adjusted: int | None = None  # set when a reasoning floor raised max_tokens
 
     def mark_first_content(self) -> None:
         """Streams only: called just before the first content chunk goes to the client."""

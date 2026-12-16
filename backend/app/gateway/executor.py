@@ -2,7 +2,7 @@ import asyncio
 import random
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from app.config import GatewayConfig
@@ -137,9 +137,7 @@ class Executor:
                 started = time.perf_counter()
                 try:
                     async with asyncio.timeout(remaining):
-                        result = await call(
-                            adapter, ChatRequest(target.model, req.messages, req.extra)
-                        )
+                        result = await call(adapter, replace(req, model=target.model))
                 except TimeoutError:
                     await self._record(target.provider, False, started)
                     raise UpstreamError("Upstream provider unavailable") from None

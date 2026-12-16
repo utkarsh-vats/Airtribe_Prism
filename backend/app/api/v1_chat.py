@@ -74,6 +74,7 @@ async def chat_completions(body: ChatBody, request: Request) -> Response:
                 **({"x-prism-cache-store": "deferred"} if plan.cache == "miss" else {}),
                 **({"x-prism-route": plan.route} if plan.route else {}),
                 "x-prism-fallback": "true" if plan.fallback else "false",
+                **_adjusted(trace),
                 "x-prism-request-id": plan.request_id,
             },
         )
@@ -87,10 +88,16 @@ async def chat_completions(body: ChatBody, request: Request) -> Response:
             **({"x-prism-route": result.route} if result.route else {}),
             **({"x-prism-escalated": "true"} if result.escalated else {}),
             "x-prism-fallback": "true" if result.fallback else "false",
+            **_adjusted(trace),
             "x-prism-cost-usd": format_usd(result.cost),
             "x-prism-request-id": result.request_id,
         },
     )
+
+
+def _adjusted(trace: RequestTrace) -> dict[str, str]:
+    n = trace.max_tokens_adjusted
+    return {"x-prism-max-tokens-adjusted": str(n)} if n else {}
 
 
 def _finish(state: Any, trace: RequestTrace, status: str, error_type: str | None) -> None:

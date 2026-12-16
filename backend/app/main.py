@@ -94,6 +94,7 @@ EXPOSED_HEADERS = [
     "x-prism-provider",
     "x-prism-cache",
     "x-prism-cache-store",
+    "x-prism-max-tokens-adjusted",
     "x-prism-fallback",
     "x-prism-cost-usd",
     "x-prism-request-id",

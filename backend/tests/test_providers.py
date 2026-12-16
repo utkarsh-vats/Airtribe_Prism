@@ -223,3 +223,16 @@ async def test_stream_idle_timeout() -> None:
         async for c in _timeouts_adapter(1, 0.05).stream(REQ):
             got.append(c)
     assert ei.value.kind is ErrorKind.TIMEOUT and len(got) == 1
+
+
+def test_reasoning_wire_format_per_provider() -> None:
+    def payload(name: str, **kw: str) -> dict:
+        adapter = OpenAICompatibleAdapter.__new__(OpenAICompatibleAdapter)
+        adapter.name = name
+        return adapter._payload(ChatRequest("m", [], {}, **kw), False)
+
+    assert payload("openrouter", reasoning_effort="low")["reasoning"] == {"effort": "low"}
+    assert payload("gemini", reasoning_effort="low")["reasoning_effort"] == "low"
+    other = payload("alpha", reasoning_effort="low")
+    assert "reasoning" not in other and "reasoning_effort" not in other
+    assert "reasoning" not in payload("openrouter")

@@ -16,7 +16,7 @@
     "hermes": {"primary": "openrouter/qwen/qwen3.5-flash-02-23", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
     "daedalus": {"primary": "openrouter/deepseek/deepseek-v4.1-flash", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
     "thoth": {"primary": "openrouter/anthropic/claude-haiku-5.5", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
-    "athena": {"primary": "openrouter/google/gemini-3.7-flash", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
+    "athena": {"reasoning": {"effort": "low", "min_output_tokens": 1024}, "primary": "openrouter/google/gemini-3.7-flash", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
     "argus": {"primary": "openrouter/google/gemini-3.5-flash-lite", "fallbacks": ["gemini/gemini-3.5-flash-lite", "alpha/alpha-small"]},
     "auto": {"route_by_difficulty": {"simple": "fast", "complex": "smart"}}
   },

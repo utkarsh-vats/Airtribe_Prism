@@ -34,6 +34,8 @@ class ChatRequest:
     messages: list[dict[str, Any]]
     # Remaining OpenAI body fields (temperature, max_tokens, ...), passed through.
     extra: dict[str, Any] = field(default_factory=dict)
+    # Alias default for reasoning models; the adapter picks the wire format (or drops it).
+    reasoning_effort: str | None = None
 
 
 @dataclass(frozen=True)

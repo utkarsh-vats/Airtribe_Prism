@@ -43,7 +43,7 @@ What it does:
 | Reliability | Retry with exponential backoff, failover down an ordered chain, per-provider timeouts, 10 s failover deadline. |
 | Streaming | SSE relay, usage read from the final chunk, cost settled after the stream. |
 | Reasoning aliases | Per-alias `reasoning` config: a default `effort` or a direct `budget_tokens` (exclusive), and a `max_tokens` floor (budget + `min_output_tokens`) so reasoning models still return visible text. Client `reasoning_effort`/`reasoning` is validated (bad → 400) and translated per provider, also on failover. `athena`: budget 384, floor 1408. `upstream_reasoning` is logged at INFO. |
-| Response hygiene | Every response (non-stream, stream chunks, cache replays) is allowlisted to OpenAI-schema fields; `model` is the alias, never the upstream id; upstream cost/provider fields are dropped. The only cost clients see is `x-prism-cost-usd`. |
+| Response hygiene | Every response (non-stream, stream chunks, cache replays) is allowlisted to OpenAI-schema fields; `model` is the alias that answered (`smart` after an escalation, also on cache hits) and `id` is ours (`chatcmpl-<request id>`), never the upstream's; upstream cost/provider fields are dropped. The only cost clients see is `x-prism-cost-usd`. |
 | Cache | Hits return the stored `finish_reason`. Per-key semantic cache (pgvector, `bge-small-en-v1.5`), identifier guard, system-prompt scoping, per-key on/off and threshold. One shared store check (stop, one choice, no tool calls, not a refusal) for stream and non-stream; skips are logged with a reason. |
 | `auto` | kNN over the same embedding + regex signals; no second LLM call. |
 | Latency | Every usage event records `latency_ms`; streams also record `ttft_ms` (first content chunk), cache hits included. Indexed by `(resolved_model, created_at)` for percentile queries. |
@@ -192,7 +192,7 @@ Honest status against the brief's Must Have, Good To Have and Stretch lists.
 ## Limitations
 
 - **Reasoning aliases**: the cache key ignores reasoning settings and `max_tokens`, so a high-effort request can be served a cached low-effort answer; Gemini direct has no token-budget equivalent here, so a budget is dropped there (only effort is sent). Not yet checked against live OpenRouter.
-- **Sanitising gaps**: the upstream `id` and extras nested inside `tool_calls` items still pass through; an in-band upstream error chunk becomes an empty chunk and the stream is logged `ok`.
+- **Sanitising gaps**: extras nested inside `tool_calls` items still pass through. An `auto` request that hits a cached escalated answer reports `model: smart` but `x-prism-route: fast`.
 - **Escalation is non-stream only**: once the first bytes are sent a stream cannot be retried. Refusal detection is a regex on the start of the reply.
 - **Per-model rollups**: for an escalated request the summed cost is filed under the `smart` model in per-model rollups (totals are correct).
 - **Stream health** counts one outcome per stream, at the first chunk; a stream that fails later is not counted as an error.

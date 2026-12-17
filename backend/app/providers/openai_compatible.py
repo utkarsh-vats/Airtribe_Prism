@@ -28,6 +28,16 @@ def _usage(raw: Any) -> Usage | None:
         return None
 
 
+def _in_band_error(data: dict[str, Any]) -> bool:
+    """An upstream error sent as a normal-looking chunk (`{"error": ...}` / finish_reason error)."""
+    if data.get("error"):
+        return True
+    choices = data.get("choices")
+    return isinstance(choices, list) and any(
+        isinstance(c, dict) and c.get("finish_reason") == "error" for c in choices
+    )
+
+
 def _status_error(status: int) -> ProviderError:
     if status == 408:
         return ProviderError(ErrorKind.TIMEOUT, status, "provider timed out (408)")
@@ -117,7 +127,11 @@ class OpenAICompatibleAdapter:
             body = resp.json()
         except ValueError:
             raise ProviderError(ErrorKind.TRANSIENT, 200, "malformed provider response") from None
-        if not isinstance(body, dict):
+        if (
+            not isinstance(body, dict)
+            or _in_band_error(body)
+            or not isinstance(body.get("choices"), list)
+        ):
             raise ProviderError(ErrorKind.TRANSIENT, 200, "malformed provider response")
         return ChatResponse(body=body, usage=_usage(body.get("usage")))
 
@@ -158,6 +172,8 @@ class OpenAICompatibleAdapter:
                         ) from None
                     if not isinstance(data, dict):
                         raise ProviderError(ErrorKind.TRANSIENT, 200, "malformed provider stream")
+                    if _in_band_error(data):  # handled like any mid-stream failure
+                        raise ProviderError(ErrorKind.TRANSIENT, 200, "provider stream error")
                     yield ChatChunk(data=data, usage=_usage(data.get("usage")))
         except httpx.HTTPError as exc:
             raise _transport_error(exc) from None

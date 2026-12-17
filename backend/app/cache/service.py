@@ -18,6 +18,7 @@ class CacheHit:
     model: str
     served_by: str
     finish_reason: str = "stop"  # entries stored before this was kept have no value
+    answered_alias: str | None = None  # set when another alias answered (an escalation)
 
 
 class CacheService:
@@ -64,6 +65,7 @@ class CacheService:
             resp.get("model", alias),
             row["served_by"],
             resp.get("finish_reason") or "stop",
+            resp.get("answered_alias"),
         )
 
     async def store(
@@ -79,6 +81,7 @@ class CacheService:
         served_by: str,
         now: datetime | None = None,
         finish_reason: str = "stop",
+        answered_alias: str | None = None,
     ) -> None:
         now = now or datetime.now(UTC)
         async with self._engine.begin() as conn:
@@ -96,6 +99,7 @@ class CacheService:
                         "model": model,
                         "served_by": served_by,
                         "finish_reason": finish_reason,
+                        **({"answered_alias": answered_alias} if answered_alias else {}),
                     },
                     served_by=served_by,
                     expires_at=now + TTL,

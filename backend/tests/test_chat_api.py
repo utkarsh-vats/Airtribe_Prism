@@ -461,3 +461,27 @@ async def test_non_stream_tool_calls_and_refusal_survive_sanitising(
     assert got["finish_reason"] == "tool_calls"
     assert got["message"]["tool_calls"] == [call]
     assert got["message"]["function_call"] == {"name": "f"} and got["message"]["refusal"] is None
+
+
+async def test_response_id_is_ours_and_model_is_resolved_alias_for_auto(
+    client: httpx.AsyncClient, alpha: FakeAdapter
+) -> None:
+    pipeline = client._transport.app.state.pipeline  # type: ignore[attr-defined]
+    pipeline.classifier = Classifier(_NoEmbedder(), Knn([], []))
+    alpha.queue(_dirty_ok())  # upstream id "chatcmpl-fake", upstream model name
+    hard = "Prove that the square root of 2 is irrational, then estimate how many primes are below 10^9."
+    r = await client.post(
+        "/v1/chat/completions",
+        json={"model": "auto", "messages": [{"role": "user", "content": hard}]},
+    )
+    assert r.headers["x-prism-route"] == "smart"
+    assert r.json()["model"] == "smart"  # the alias auto resolved to
+    assert r.json()["id"] == f"chatcmpl-{r.headers['x-prism-request-id']}"
+    easy = await client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "auto",
+            "messages": [{"role": "user", "content": "What is the capital of France?"}],
+        },
+    )
+    assert easy.headers["x-prism-route"] == "fast" and easy.json()["model"] == "fast"

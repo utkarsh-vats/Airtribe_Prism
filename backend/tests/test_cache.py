@@ -713,3 +713,36 @@ async def test_cache_hits_are_sanitised_on_both_paths(
     assert {ch["model"] for ch in chunks} == {"fast"}
     text = "".join(ch["choices"][0]["delta"].get("content", "") for ch in chunks if ch["choices"])
     assert text == LONG
+
+
+async def test_cached_escalated_answer_reports_smart_on_hits_and_ids_are_ours(
+    env: tuple[httpx.AsyncClient, FakeAdapter], engine: AsyncEngine
+) -> None:
+    c, alpha = env
+    raw = "prism-sk-test-cache-esc2"
+    async with engine.begin() as conn:
+        await conn.execute(
+            virtual_keys.insert().values(
+                id=new_id(),
+                key_hash=hash_key(raw),
+                key_prefix=raw[:12],
+                team="esc2",
+                monthly_budget_usd=Decimal(5),
+                rpm=600,
+                allowlist=["fast", "smart"],
+                cache_enabled=True,
+                cache_threshold=Decimal("0.9"),
+                status="active",
+            )
+        )
+    alpha.queue(FakeAdapter.ok(REFUSAL), FakeAdapter.ok("the smart answer"))
+    first = await ask(c, PROMPT, key=raw)
+    assert first.json()["model"] == "smart"
+    hit = await ask(c, PARAPHRASE, key=raw)
+    assert hit.headers["x-prism-cache"] == "hit"
+    assert hit.json()["model"] == "smart"  # not "fast"
+    assert hit.json()["id"] == f"chatcmpl-{hit.headers['x-prism-request-id']}"
+    streamed = await ask(c, PARAPHRASE, key=raw, stream=True)
+    chunks, _ = _sse(streamed)
+    assert {ch["model"] for ch in chunks} == {"smart"}
+    assert {ch["id"] for ch in chunks} == {f"chatcmpl-{streamed.headers['x-prism-request-id']}"}

@@ -48,8 +48,9 @@ def _chunks() -> list[ChatChunk]:
     ]
 
 
-def _as_client(data: dict) -> dict:
-    return {**data, "model": "fast"}  # chunks are sanitised; model is the requested alias
+def _as_client(data: dict, r: httpx.Response) -> dict:
+    # chunks are sanitised: model is the requested alias, id is ours
+    return {"id": f"chatcmpl-{r.headers['x-prism-request-id']}", **data, "model": "fast"}
 
 
 @pytest.fixture
@@ -136,7 +137,7 @@ async def test_chunks_forwarded_in_order_with_headers(env: Env) -> None:
     assert "x-prism-cost-usd" not in r.headers and r.headers["x-prism-request-id"]
     lines = _data_lines(r.text)
     assert lines[-1] == "[DONE]"
-    assert [json.loads(x) for x in lines[:-1]] == [_as_client(c.data) for c in _chunks()]
+    assert [json.loads(x) for x in lines[:-1]] == [_as_client(c.data, r) for c in _chunks()]
     assert (
         env.alpha.calls[0].extra
         == {"max_tokens": 2048, "stream_options": {"include_usage": True}}  # fast ceiling default
@@ -151,7 +152,7 @@ async def test_default_request_forwards_content_without_usage_chunk(env: Env) ->
     lines = _data_lines(r.text)
     assert lines[-1] == "[DONE]"
     assert [json.loads(x) for x in lines[:-1]] == [
-        _as_client(c.data) for c in _chunks()[:2]
+        _as_client(c.data, r) for c in _chunks()[:2]
     ]  # content unchanged, `model` is the alias
     assert "usage" not in r.text
     assert await env.spent_nano() == 495_000  # stripped from the client, still billed
@@ -218,7 +219,7 @@ async def _relay(usage_in_first: Usage | None = None):
     async def finalize(status: str, err: str | None, usage: Usage | None) -> None:
         seen.append((status, err, usage))
 
-    return streaming.Relay(opened, finalize, model="fast"), closed, seen
+    return streaming.Relay(opened, finalize, model="fast", response_id="chatcmpl-x"), closed, seen
 
 
 async def test_client_disconnect_mid_stream_closes_upstream_and_is_logged() -> None:
@@ -324,6 +325,7 @@ async def test_stream_chunks_are_sanitised_and_billing_unchanged(env: Env) -> No
         assert banned not in r.text
     chunks = [json.loads(x) for x in _data_lines(r.text)[:-1]]
     assert {c["model"] for c in chunks} == {"fast"}
+    assert {c.get("id") for c in chunks} == {f"chatcmpl-{r.headers['x-prism-request-id']}"}
     assert [c["choices"][0]["delta"].get("content") for c in chunks[:2]] == ["a", "b"]
     assert chunks[0]["choices"][0]["delta"] == {"role": "assistant", "content": "a"}
     assert chunks[1]["choices"][0]["finish_reason"] == "stop"
@@ -366,3 +368,17 @@ async def test_stream_tool_calls_refusal_and_function_call_survive_sanitising(en
     got = [json.loads(x)["choices"][0] for x in _data_lines(r.text)[:-1]]
     assert [g["delta"] for g in got] == [c_.data["choices"][0]["delta"] for c_ in sent]
     assert got[-1]["finish_reason"] == "tool_calls"
+
+
+async def test_in_band_error_mid_stream_aborts_and_is_never_cached(env: Env) -> None:
+    # The adapter turns an in-band error chunk into a ProviderError; the relay treats it like
+    # any mid-stream failure.
+    env.alpha.set_stream(
+        _chunks()[:1], abort_with=ProviderError(ErrorKind.TRANSIENT, 200, "provider stream error")
+    )
+    r = await env.post()
+    lines = _data_lines(r.text)
+    assert lines[-1] == "[DONE]" and json.loads(lines[-2])["error"]["type"] == "upstream_error"
+    assert "provider stream error" not in r.text
+    (ev,) = env.events()
+    assert ev.status == "stream_aborted"

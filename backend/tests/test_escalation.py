@@ -224,3 +224,18 @@ async def test_budget_counter_matches_both_attempts(
     (event,) = _events(client)
     assert int(raw) == to_nano(expected) == to_nano(event.cost_usd)
     assert r.headers["x-prism-cost-usd"] == format_usd(expected)
+
+
+async def test_model_and_id_after_escalation_and_failed_escalation(
+    client: httpx.AsyncClient, alpha: FakeAdapter
+) -> None:
+    alpha.queue(FakeAdapter.ok(REFUSAL), FakeAdapter.ok("a full answer"))
+    r = await client.post("/v1/chat/completions", json=BODY)
+    assert r.headers["x-prism-escalated"] == "true"
+    assert r.json()["model"] == "smart"  # the alias that really answered
+    assert r.json()["id"] == f"chatcmpl-{r.headers['x-prism-request-id']}"
+    alpha.queue(FakeAdapter.ok(REFUSAL))
+    narrow = await client.post(
+        "/v1/chat/completions", json=BODY, headers={"Authorization": f"Bearer {NARROW}"}
+    )  # smart not allowed: the refusal comes back unchanged, from fast
+    assert "x-prism-escalated" not in narrow.headers and narrow.json()["model"] == "fast"

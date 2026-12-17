@@ -248,6 +248,7 @@ class Pipeline:
         body: dict[str, Any],
         served_by: str,
         incomplete: bool = False,
+        answered_by: str | None = None,
     ) -> str:
         """Store a finished miss if cacheable; returns the `x-prism-cache-store` value."""
         if slot is None or self.cache is None:
@@ -271,6 +272,7 @@ class Pipeline:
                 str(body.get("model", alias)),
                 served_by,
                 finish_reason=body["choices"][0]["finish_reason"],
+                answered_alias=answered_by,
             )
         except Exception:
             log.exception("cache_store_failed")
@@ -281,7 +283,6 @@ class Pipeline:
     def _hit_body(hit: CacheHit, trace: RequestTrace, model: str) -> dict[str, Any]:
         return sanitize(
             {
-                "id": f"chatcmpl-{trace.request_id}",
                 "object": "chat.completion",
                 "created": int(time.time()),
                 "choices": [
@@ -290,6 +291,7 @@ class Pipeline:
                 "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             },
             model,
+            f"chatcmpl-{trace.request_id}",
         )
 
     @staticmethod
@@ -355,7 +357,7 @@ class Pipeline:
         if hit is not None:  # a hit costs $0 and skips the budget check
             self._mark_hit(hit, trace)
             return PipelineResult(
-                self._hit_body(hit, trace, alias),
+                self._hit_body(hit, trace, hit.answered_alias or alias),
                 hit.served_by,
                 Decimal(0),
                 False,
@@ -376,6 +378,7 @@ class Pipeline:
         await self.budget.settle(key.id, trace.cost)
         body, provider, fallback = done.response.body, done.target.provider, done.fallback
         escalated = False
+        answered_by: str | None = None  # the alias that really answered, if not `alias`
         refused = is_refusal(body)
         if refused and alias == FAST_ALIAS:
             second = await self._escalate(original, key, trace)
@@ -385,11 +388,13 @@ class Pipeline:
                     second.target.provider,
                     second.fallback,
                 )
-                escalated = True
+                escalated, answered_by = True, SMART_ALIAS
                 route = SMART_ALIAS if route is not None else None
-        stored = await self._store(alias, key, slot, body, provider)  # a refusal is never stored
+        stored = await self._store(
+            alias, key, slot, body, provider, answered_by=answered_by
+        )  # a refusal is never stored
         return PipelineResult(
-            sanitize(body, SMART_ALIAS if escalated else alias),
+            sanitize(body, answered_by or alias, f"chatcmpl-{trace.request_id}"),
             provider,
             trace.cost,
             fallback,
@@ -459,7 +464,7 @@ class Pipeline:
         hit = await self._lookup(alias, key, slot)
         if hit is not None:
             self._mark_hit(hit, trace)
-            chunks = self._hit_chunks(hit, trace, alias, wants_usage)
+            chunks = self._hit_chunks(hit, trace, hit.answered_alias or alias, wants_usage)
             body = CachedStream(chunks, lambda: finish("cache_hit", None), trace)
             return StreamPlan(hit.served_by, False, trace.request_id, body, "hit", route)
         await self.budget.check(key.id, key.monthly_budget_usd)
@@ -489,7 +494,15 @@ class Pipeline:
             opened.target.provider,
             opened.fallback,
             trace.request_id,
-            Relay(opened, finalize, tally, wants_usage, trace, model=alias),
+            Relay(
+                opened,
+                finalize,
+                tally,
+                wants_usage,
+                trace,
+                model=alias,
+                response_id=f"chatcmpl-{trace.request_id}",
+            ),
             "miss",
             route,
         )

@@ -257,3 +257,45 @@ def test_upstream_reasoning_is_logged_without_message_content() -> None:
     with capture_logs() as logs:
         _payload("openrouter", None)
     assert not [e for e in logs if e["event"] == "upstream_reasoning"]
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"error": {"message": "upstream exploded", "code": 500}},
+        {"choices": [{"index": 0, "delta": {}, "finish_reason": "error"}]},
+    ],
+)
+async def test_stream_in_band_error_chunk_raises_provider_error(bad: dict) -> None:
+    ok = {"choices": [{"delta": {"content": "a"}}]}
+    respx.post(URL).respond(200, content=_sse(ok, bad, "[DONE]"))
+    got = []
+    with pytest.raises(ProviderError) as ei:
+        async for c in _adapter().stream(REQ):
+            got.append(c)
+    assert len(got) == 1 and ei.value.kind is ErrorKind.TRANSIENT
+    assert "exploded" not in str(ei.value)  # the upstream message is not forwarded
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"error": {"message": "upstream exploded", "code": 500}},
+        {"choices": [{"index": 0, "message": {}, "finish_reason": "error"}]},
+        {"id": "x"},  # no choices at all
+    ],
+)
+async def test_complete_in_band_error_is_a_transient_failure(bad: dict) -> None:
+    respx.post(URL).respond(200, json=bad)
+    with pytest.raises(ProviderError) as ei:
+        await _adapter().complete(REQ)
+    assert ei.value.kind is ErrorKind.TRANSIENT and "exploded" not in str(ei.value)
+
+
+@respx.mock
+async def test_benign_error_fields_are_not_errors() -> None:
+    chunk = {"error": None, "choices": [{"delta": {"content": "a"}, "finish_reason": None}]}
+    respx.post(URL).respond(200, content=_sse(chunk, {"error": {}, "choices": []}, "[DONE]"))
+    assert len([c async for c in _adapter().stream(REQ)]) == 2

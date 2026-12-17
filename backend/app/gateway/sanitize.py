@@ -7,7 +7,7 @@ ever see the sanitised copy.
 
 from typing import Any
 
-_TOP = ("id", "object", "created", "system_fingerprint")
+_TOP = ("object", "created", "system_fingerprint")
 _CHOICE = ("index", "finish_reason", "logprobs")
 _PAYLOAD = ("role", "content", "tool_calls", "function_call", "refusal")  # message and delta
 _USAGE = ("prompt_tokens", "completion_tokens", "total_tokens")
@@ -42,9 +42,13 @@ def _choice(choice: Any) -> Any:
     return out
 
 
-def sanitize(body: dict[str, Any], model: str) -> dict[str, Any]:
-    """A non-stream body or a stream chunk (same shape rules), with `model` forced to `model`."""
-    out = _pick(body, _TOP)
+def sanitize(body: dict[str, Any], model: str, response_id: str) -> dict[str, Any]:
+    """A non-stream body or a stream chunk (same shape rules).
+
+    `model` and `id` are ours (alias, `chatcmpl-<request_id>`): the upstream values would name the
+    provider.
+    """
+    out = {"id": response_id, **_pick(body, _TOP)}
     out["model"] = model
     if isinstance(body.get("choices"), list):
         out["choices"] = [_choice(c) for c in body["choices"]]

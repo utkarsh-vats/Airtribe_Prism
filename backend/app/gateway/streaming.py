@@ -121,8 +121,10 @@ class Relay:
         trace: RequestTrace | None = None,
         *,
         model: str,
+        response_id: str,
     ) -> None:
         self._trace = trace
+        self._response_id = response_id
         self._model = model  # what clients see as `model`, never the upstream id
         self._opened = opened
         self._finalize = finalize
@@ -140,12 +142,12 @@ class Relay:
         try:
             if self._forward(self._opened.first.data):
                 self._mark(self._opened.first.data)
-                yield encode(sanitize(self._opened.first.data, self._model))
+                yield encode(sanitize(self._opened.first.data, self._model, self._response_id))
             async for chunk in self._opened.chunks:
                 self._usage = chunk.usage or self._usage
                 if self._forward(chunk.data):
                     self._mark(chunk.data)
-                    yield encode(sanitize(chunk.data, self._model))
+                    yield encode(sanitize(chunk.data, self._model, self._response_id))
             self._status = "ok"
             yield DONE
             self._tally.delivered = True  # not reached if the client left at the last chunk
